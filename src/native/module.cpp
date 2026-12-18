@@ -7,6 +7,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 extern "C" {
@@ -170,14 +171,14 @@ libstreamfile_t* create_memory_streamfile_base(std::shared_ptr<MemoryFile> file)
 }
 
 StreamfilePtr open_input_memory_streamfile_or_throw(
-    const std::string& buffer_data,
+    std::string buffer_data,
     const std::string& filename_hint
 ) {
     if (filename_hint.empty()) {
         throw py::value_error("filename_hint must not be empty");
     }
 
-    auto file = std::make_shared<MemoryFile>(MemoryFile{filename_hint, buffer_data});
+    auto file = std::make_shared<MemoryFile>(MemoryFile{filename_hint, std::move(buffer_data)});
     libstreamfile_t* libsf = create_memory_streamfile_base(file);
     if (!libsf) {
         throw std::runtime_error("failed to allocate in-memory streamfile");
