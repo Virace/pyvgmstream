@@ -126,16 +126,17 @@ with open_stream("example.wem") as stream:
 
 入口：
 
-- `decode_to_wav_file(in_path, out_path)`
-- `decode_to_wav_bytes(path)`
-- `decode_buffer_to_wav_file(data, out_path, *, filename_hint)`
-- `decode_buffer_to_wav_bytes(data, *, filename_hint)`
+- `decode_to_wav_file(in_path, out_path, *, config=None)`
+- `decode_to_wav_bytes(path, *, config=None)`
+- `decode_buffer_to_wav_file(data, out_path, *, filename_hint, config=None)`
+- `decode_buffer_to_wav_bytes(data, *, filename_hint, config=None)`
 
 说明：
 
-- 这两个 API 都基于当前解码流能力导出 WAV
-- 默认保留当前流的上游输出采样格式
-- 如果下游想导出特定采样格式，需要通过 `DecodeConfig(sample_format=...)` 显式请求
+- 文件接口分块写入目标目录中的临时文件，关闭输入与临时文件后原子替换目标。已有的普通输出文件允许被替换。解码、写入或替换失败时保留旧文件。字节接口返回完整 WAV。
+- `decode_to_wav_file()` 和 `pyvgmstream.transcode.transcode_one()` 在打开输入前检查路径。输出与输入指向同一文件时抛出 `ValueError`。内存输入的 `filename_hint` 只用于识别格式。
+- 默认保留上游采样格式。可通过 `DecodeConfig(sample_format=...)` 指定 PCM16、PCM24、PCM32 或 FLOAT。FLOAT 写入 IEEE 浮点数据和记录帧数的 `fact` 块。
+- 按 [RIFF 规范](https://learn.microsoft.com/en-us/windows/win32/xaudio2/resource-interchange-file-format--riff-)，奇数长度的音频数据在末尾补一个零字节。帧数和 `data` 长度只统计有效音频。文件总长度 `byte_count`、RIFF 长度字段（总长度减 8）及其 32 位上限检查均计入补齐字节。超限抛出 `OverflowError`。
 - 当前不提供 OGG 导出 API
 
 示例：
@@ -158,8 +159,8 @@ print(len(payload))
 
 入口：
 
-- `transcode_many(sources, output_root, *, input_root=None, workers=..., chunk_frames=..., dispatch_chunksize=..., progress_callback=None)`
-- `transcode_tree(input_root, output_root, *, workers=..., chunk_frames=..., dispatch_chunksize=..., limit=None, pattern="*.wem", progress_callback=None)`
+- `transcode_many(sources, output_root, *, input_root=None, workers=..., chunk_frames=..., dispatch_chunksize=..., config=None, progress_callback=None)`
+- `transcode_tree(input_root, output_root, *, workers=..., chunk_frames=..., dispatch_chunksize=..., limit=None, pattern="*.wem", config=None, progress_callback=None)`
 
 主要返回对象：
 
@@ -169,12 +170,11 @@ print(len(payload))
 
 说明：
 
-- `transcode_many()` 适合下游已经有自己的输入文件集合
-- `transcode_tree()` 适合直接递归扫描目录
-- 当前默认导出为 WAV，并保留相对目录结构
-- `progress_callback` 会收到 `BatchTranscodeProgress`
-- 进度通知由父进程异步分发，子进程不直接参与通知
-- `progress_callback` 抛出异常时，不会中断当前转码
+- `transcode_many()` 默认平铺到 `output_root`。例如 `A/123.wem` 和 `B/123.wem` 都会映射到 `123.wav`，因此整批拒绝。设置共同的 `input_root` 后分别输出 `A/123.wav`、`B/123.wav`。`transcode_tree()` 递归扫描并保留相对目录。
+- 父进程在写入或启动工作进程前检查整批路径。解析后的输入越出指定根目录、多个目标重合、一个目标需用作另一个目标的目录，或目标指向任意输入时，抛出带路径的 `ValueError`，不产生进度或汇总。检查覆盖相对路径、符号链接、已有文件的硬链接及 Windows 路径大小写。
+- 通过检查后，找不到文件、解码或写入失败只影响对应条目。汇总的 `results` 保留输入顺序，`processed_count` 包含失败项，具体原因见条目的 `error`。原子替换以单个文件为单位。
+- 串行和多进程均传递完整的 `DecodeConfig`。需要保留循环终点之后的尾音时，传入 `config=DecodeConfig(ignore_loop=True)`。省略该字段沿用上游默认值，显式 `False` 保留循环处理。
+- `chunk_frames` 控制每次读取的帧数，`dispatch_chunksize` 控制每次派发给工作进程的文件数，默认 1。父进程按输入顺序汇总并异步发送 `BatchTranscodeProgress`，前面的长任务可能推迟通知。回调异常不会中断转码。
 
 示例：
 
@@ -185,11 +185,12 @@ from pyvgmstream import BatchTranscodeProgress, transcode_tree
 def on_progress(progress: BatchTranscodeProgress) -> None:
     print(progress.completed_count, progress.total_count, progress.failed_count)
 
-summary = transcode_tree("input_wem", "output_wav", workers=4, progress_callback=on_progress)
-print(summary.processed_count, summary.failed_count)
-for item in summary.results:
-    if not item.success:
-        print(item.source_path, item.error)
+if __name__ == "__main__":
+    summary = transcode_tree("input_wem", "output_wav", workers=4, progress_callback=on_progress)
+    print(summary.processed_count, summary.failed_count)
+    for item in summary.results:
+        if not item.success:
+            print(item.source_path, item.error)
 ```
 
 ## 7. 播放控制核心

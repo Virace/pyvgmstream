@@ -69,7 +69,9 @@ English version: `README.en.md`
 
 从当前仓库源码构建 wheel：
 
-- `uv build --wheel`
+- `uv build --wheel --python 3.15`
+
+开发和联调使用标准 CPython 3.15，关闭 JIT。用 `uv sync --dev` 准备环境，创建 `.temp/` 后运行 `uv run python -m pytest`。
 
 从当前仓库源码安装：
 
@@ -193,9 +195,12 @@ from pyvgmstream import BatchTranscodeProgress, transcode_tree
 def on_progress(progress: BatchTranscodeProgress) -> None:
     print(progress.completed_count, progress.total_count, progress.failed_count)
 
-summary = transcode_tree("input_wem", "output_wav", workers=4, progress_callback=on_progress)
-print(summary.processed_count, summary.failed_count)
+if __name__ == "__main__":
+    summary = transcode_tree("input_wem", "output_wav", workers=4, progress_callback=on_progress)
+    print(summary.processed_count, summary.failed_count)
 ```
+
+`transcode_tree()` 保留相对目录。用 `transcode_many()` 处理不同目录下的同名文件时，请传入共同的 `input_root`。目标冲突或越界会在写入前抛出 `ValueError`。详见[批量转码](docs/api.md#6-批量转码)。
 
 `progress_callback` 会在父进程汇总结果时异步收到 `BatchTranscodeProgress`，回调异常不会中断转码。
 

@@ -279,6 +279,21 @@ def test_decode_to_wav_bytes_preserves_integer_sample_width(
     assert fake_stream.read_pcm16_called is False
 
 
+def test_decode_to_wav_bytes_pads_odd_pcm24_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    """单声道 PCM24 一帧占三字节，RIFF 的对齐字节不计入 data。"""
+
+    pcm = b"\x01\x02\x03"
+    stream = FakeContextStream(sample_format=SampleFormat.PCM24, sample_size=3, payload=pcm)
+    stream.channels = 1
+    monkeypatch.setattr(api_module, "open_stream", lambda path, **kwargs: stream)
+
+    wav = api_module.decode_to_wav_bytes("mono.wem")
+    header = inspect_wav_header(wav)
+    assert header["data_size"] == 3
+    assert wav[header["data_offset"] :] == pcm + b"\x00"
+    assert int.from_bytes(wav[4:8], "little") == len(wav) - 8
+
+
 def test_decode_to_wav_bytes_preserves_float_output_by_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

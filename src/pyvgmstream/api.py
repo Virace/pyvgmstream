@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from os import fspath
-from os import PathLike
-from pathlib import Path
 
-from ._wav import build_wav_payload
+from ._paths import PathInput, resolve_export_paths, resolve_root
+from ._wav import build_wav_payload, write_wav_file
 from .models import DecodeConfig, DecodeResult, SampleFormat, StreamInfo
 from .stream import StreamHandle
 
-PathInput = str | PathLike[str]
 BufferInput = bytes | bytearray | memoryview
 
 
@@ -191,20 +189,13 @@ def decode_to_wav_file(
 
     Returns:
         DecodeResult: 导出结果摘要。
+
+    Raises:
+        ValueError: 输出与输入指向同一文件。
     """
 
-    wav_payload, sample_rate, channels, frame_count = _decode_wav_payload(in_path, config=config)
-    output_path = Path(out_path).expanduser().resolve()
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_bytes(wav_payload)
-
-    return DecodeResult(
-        output_path=output_path,
-        sample_rate=sample_rate,
-        channels=channels,
-        frame_count=frame_count,
-        byte_count=output_path.stat().st_size,
-    )
+    source, target = resolve_export_paths(in_path, out_path)
+    return write_wav_file(target, open_stream(source, config=config))
 
 
 def decode_to_wav_bytes(path: PathInput, *, config: DecodeConfig | None = None) -> bytes:
@@ -218,8 +209,8 @@ def decode_to_wav_bytes(path: PathInput, *, config: DecodeConfig | None = None) 
         bytes: 完整 WAV 负载。
     """
 
-    wav_payload, _sample_rate, _channels, _frame_count = _decode_wav_payload(path, config=config)
-    return wav_payload
+    with open_stream(path, config=config) as stream:
+        return build_wav_payload(stream)
 
 
 def decode_buffer_to_wav_file(
@@ -241,22 +232,9 @@ def decode_buffer_to_wav_file(
         DecodeResult: 导出结果摘要。
     """
 
-    wav_payload, sample_rate, channels, frame_count = _decode_buffer_to_wav_payload(
-        data,
-        filename_hint=filename_hint,
-        config=config,
-    )
-    output_path = Path(out_path).expanduser().resolve()
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_bytes(wav_payload)
-
-    return DecodeResult(
-        output_path=output_path,
-        sample_rate=sample_rate,
-        channels=channels,
-        frame_count=frame_count,
-        byte_count=output_path.stat().st_size,
-    )
+    target = resolve_root(out_path)
+    stream = open_stream_from_buffer(data, filename_hint=filename_hint, config=config)
+    return write_wav_file(target, stream)
 
 
 def decode_buffer_to_wav_bytes(
@@ -276,59 +254,8 @@ def decode_buffer_to_wav_bytes(
         bytes: 完整 WAV 负载。
     """
 
-    wav_payload, _sample_rate, _channels, _frame_count = _decode_buffer_to_wav_payload(
-        data,
-        filename_hint=filename_hint,
-        config=config,
-    )
-    return wav_payload
-
-
-def _decode_wav_payload(
-    path: PathInput,
-    *,
-    config: DecodeConfig | None = None,
-) -> tuple[bytes, int, int, int]:
-    """把当前解码流打包成 WAV 负载。"""
-
-    with open_stream(path, config=config) as stream:
-        return _build_wav_payload_from_stream(stream)
-
-
-def _decode_buffer_to_wav_payload(
-    data: BufferInput,
-    *,
-    filename_hint: str,
-    config: DecodeConfig | None = None,
-) -> tuple[bytes, int, int, int]:
-    """把内存输入流打包成 WAV 负载。"""
-
     with open_stream_from_buffer(data, filename_hint=filename_hint, config=config) as stream:
-        return _build_wav_payload_from_stream(stream)
-
-
-def _build_wav_payload_from_stream(stream: StreamHandle) -> tuple[bytes, int, int, int]:
-    """从已打开的流读取完整 WAV 负载。"""
-
-    payload = bytearray()
-    total_frames = 0
-    while True:
-        chunk = stream.read_frames(4096)
-        if chunk:
-            payload.extend(chunk)
-            total_frames += len(chunk) // (stream.channels * stream.sample_size)
-        if stream.done:
-            break
-
-    wav_payload = build_wav_payload(
-        sample_format=stream.sample_format,
-        sample_rate=stream.sample_rate,
-        channels=stream.channels,
-        sample_size=stream.sample_size,
-        frame_count=total_frames,
-        pcm_payload=bytes(payload),
-    )
-    return wav_payload, stream.sample_rate, stream.channels, total_frames
+        return build_wav_payload(stream)
 
 
 def _coerce_decode_config(config: DecodeConfig | None) -> DecodeConfig:

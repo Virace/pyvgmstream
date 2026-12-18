@@ -195,32 +195,17 @@
 
 ### 3.4 `decode_to_wav_file()` / `decode_to_wav_bytes()` 的原理
 
-这两个 API 没有走任何上游 WAV 导出接口，而是：
+路径到文件的导出先由 `_paths.py` 排除原地覆盖。路径和内存输入共用 `_wav.py` 的分块写入器，单文件接口每次读取 4096 帧。默认保留上游输出格式，也可以通过 `DecodeConfig(sample_format=...)` 指定格式。
 
-1. 先调用 `open_stream()`
-2. 循环调用 `read_frames(4096)`
-3. 按当前 `sample_format` / `sample_size` 用本仓库自己的 RIFF/WAVE 封装辅助层写出头和帧数据
-4. 最后返回字节或写入文件
+写入器按实际 PCM 字节数回填头部。奇数长度的 `data` 块只在结尾补一个零，RIFF 总长度计入该字节，音频长度与帧数排除它。文件输出在关闭解码流和同目录临时文件后原子替换目标，字节输出直接返回完整 WAV。
 
-因此：
-
-- 上游只负责“打开流 + 解码 PCM”
-- WAV 封装完全由 Python 层完成
-- 通用流 API 默认不再静默把 24/32 位输出压成 PCM16
-- `decode_to_wav_*()` / `transcode_*()` 也默认保留上游当前输出采样格式；如果下游要请求特定格式，必须通过 `DecodeConfig(sample_format=...)` 明确表达
+[Python 3.15 的 wave](https://docs.python.org/3.15/library/wave.html#wave.Wave_write.setformat) 可用 `setformat(wave.WAVE_FORMAT_IEEE_FLOAT)` 写浮点 WAV。项目还支持 Python 3.10，因此四种格式沿用同一套写入器。验证对齐时按 [Microsoft RIFF](https://learn.microsoft.com/en-us/windows/win32/xaudio2/resource-interchange-file-format--riff-) 检查实际字节、各块长度和尾部，单靠读取器能打开文件无法确认对齐。
 
 ### 3.5 `transcode_many()` / `transcode_tree()` 的原理
 
-批量转码能力没有引入新的上游入口，而是把现有解码流 API 重新编排成目录批处理：
-
-1. Python 层递归扫描输入路径或消费外部传入的文件列表
-2. 每个文件调用 `open_stream()`
-3. 循环 `read_frames(...)`
-4. 用本地 WAV 封装辅助层写出头和帧数据
-5. 在批量层汇总成功/失败结果
-6. 如果下游提供 `progress_callback`，则由父进程异步派发 `BatchTranscodeProgress` 通知
-
-因此批量转码的核心依赖仍然是当前公开解码流能力，而不是额外的上游导出接口。
+1. 父进程消费所有输入，解析路径并生成目标。先检查 `input_root` 范围和整批目标，包含覆盖后续输入、文件别名和文件与目录冲突。
+2. 通过预检后，串行和进程池共用 `_run_transcode_job`。每项使用已核对的路径对、完整 `DecodeConfig` 和指定的分块帧数，调用 `open_stream()` 和共用 WAV 写入器。
+3. 默认每次派发一个文件。父进程按输入顺序收集每项的成功或失败结果，异步通知 `progress_callback`。
 
 ### 3.6 `PlaybackSession` 的原理
 
@@ -268,7 +253,7 @@
 当前 runtime 输入有两条路径：
 
 - `libstreamfile_open_from_stdio(...)`：本地路径输入
-- 本仓库自定义的 memory-backed `libstreamfile_t`：单文件内存输入
+- 本仓库自定义的 memory-backed `libstreamfile_t` 负责单文件内存输入。绑定将 Python 字节转换为 `std::string` 并移动到 `MemoryFile`，重开的流共享该对象。流不借用调用方缓冲区。
 
 这意味着：
 

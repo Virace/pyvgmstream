@@ -9,22 +9,22 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from itertools import islice
-from os import PathLike
 import os
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Thread
 
+from ._paths import PathInput, resolve_export_paths, resolve_root, validate_export_paths
 from ._wav import write_wav_file
 from .api import open_stream
-from .models import DecodeConfig, DecodeResult, SampleFormat
+from .models import DecodeConfig, DecodeResult
 
 
-PathInput = str | PathLike[str]
 DEFAULT_CHUNK_FRAMES = 65536
 DEFAULT_MAX_WORKERS = min(os.cpu_count() or 1, 8)
-DEFAULT_DISPATCH_CHUNKSIZE = 64
+DEFAULT_DISPATCH_CHUNKSIZE = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,12 +131,6 @@ class _ProgressRelay:
                 continue
 
 
-def resolve_root(path_text: PathInput) -> Path:
-    """标准化外部传入路径。"""
-
-    return Path(path_text).expanduser().resolve()
-
-
 def iter_sources(input_root: Path, pattern: str = "*.wem") -> Iterable[Path]:
     """递归扫描输入目录下匹配的音频文件。"""
 
@@ -148,6 +142,8 @@ def build_output_path(source_path: Path, input_root: Path | None, output_root: P
 
     if input_root is None:
         return output_root / f"{source_path.stem}.wav"
+    if source_path == input_root or not source_path.is_relative_to(input_root):
+        raise ValueError(f"source {source_path} must be under input_root {input_root}")
     return (output_root / source_path.relative_to(input_root)).with_suffix(".wav")
 
 
@@ -158,58 +154,24 @@ def transcode_one(
     chunk_frames: int = DEFAULT_CHUNK_FRAMES,
     config: DecodeConfig | None = None,
 ) -> DecodeResult:
-    """把单个输入文件流式导出为 WAV。"""
+    """把单个输入文件流式导出为 WAV。
 
-    resolved_source = resolve_root(source_path)
-    resolved_output = resolve_root(output_path)
-    resolved_output.parent.mkdir(parents=True, exist_ok=True)
-    decode_config = config
+    Raises:
+        ValueError: 输出与输入指向同一文件，或分块帧数不为正。
+    """
 
-    with open_stream(resolved_source, config=decode_config) as stream:
-        sample_rate = stream.sample_rate
-        channels = stream.channels
-        sample_size = stream.sample_size
-        sample_format = stream.sample_format
-        payload = bytearray()
-        total_frames = 0
-        while not stream.done:
-            chunk = stream.read_frames(chunk_frames)
-            if not chunk:
-                continue
-            payload.extend(chunk)
-            total_frames += len(chunk) // (channels * sample_size)
-
-    write_wav_file(
-        resolved_output,
-        sample_format=sample_format,
-        sample_rate=sample_rate,
-        channels=channels,
-        sample_size=sample_size,
-        frame_count=total_frames,
-        pcm_payload=bytes(payload),
-    )
-
-    return DecodeResult(
-        output_path=resolved_output,
-        sample_rate=sample_rate,
-        channels=channels,
-        frame_count=total_frames,
-        byte_count=resolved_output.stat().st_size,
-    )
+    source, target = resolve_export_paths(source_path, output_path)
+    return write_wav_file(target, open_stream(source, config=config), chunk_frames)
 
 
-def _run_transcode_job(job: tuple[str, str, str | None, int, int]) -> BatchTranscodeItemResult:
-    """子进程序列化入口。"""
+def _run_transcode_job(
+    paths: tuple[Path, Path], *, chunk_frames: int, config: DecodeConfig | None
+) -> BatchTranscodeItemResult:
+    """使用父进程已核对的路径转码，单条解码或写入失败保留在结果中。"""
 
-    source_text, output_root_text, input_root_text, chunk_frames, sample_format_value = job
-    source_path = Path(source_text)
-    input_root = Path(input_root_text) if input_root_text is not None else None
-    output_root = Path(output_root_text)
-    output_path = build_output_path(source_path, input_root, output_root)
-    config = None if sample_format_value == 0 else DecodeConfig(sample_format=SampleFormat(sample_format_value))
-
+    source_path, output_path = paths
     try:
-        result = transcode_one(source_path, output_path, chunk_frames=chunk_frames, config=config)
+        result = write_wav_file(output_path, open_stream(source_path, config=config), chunk_frames)
     except Exception as exc:
         return BatchTranscodeItemResult(
             source_path=source_path,
@@ -292,6 +254,9 @@ def transcode_many(
 
     Returns:
         当前批次的转码汇总结果。
+
+    Raises:
+        ValueError: 输入不在指定根目录内、目标重复或目标与输入重合。整批在写入前拒绝。
     """
 
     resolved_output_root = resolve_root(output_root)
@@ -299,23 +264,18 @@ def transcode_many(
     worker_count = max(int(workers), 1)
     resolved_chunk_frames = max(int(chunk_frames), 1)
     resolved_dispatch_chunksize = max(int(dispatch_chunksize), 1)
-    decode_config = config
 
-    # 先把输入标准化成可序列化的 job 列表，后续才能稳定交给多进程。
-    jobs = [
-        (
-            str(resolve_root(source_path)),
-            str(resolved_output_root),
-            None if resolved_input_root is None else str(resolved_input_root),
-            resolved_chunk_frames,
-            0 if decode_config is None or decode_config.sample_format is None else int(decode_config.sample_format),
-        )
-        for source_path in sources
-    ]
-    total_count = len(jobs)
+    paths = []
+    for source in sources:
+        source_path = resolve_root(source)
+        target = build_output_path(source_path, resolved_input_root, resolved_output_root)
+        paths.append((source_path, target.resolve()))
+    validate_export_paths(paths)
+    total_count = len(paths)
+    run_job = partial(_run_transcode_job, chunk_frames=resolved_chunk_frames, config=config)
 
-    if worker_count == 1:
-        results_iter = map(_run_transcode_job, jobs)
+    if worker_count == 1 or not paths:
+        results_iter = map(run_job, paths)
         return _collect_summary(
             results_iter,
             input_root=resolved_input_root,
@@ -324,13 +284,8 @@ def transcode_many(
             progress_callback=progress_callback,
         )
 
-    executor = ProcessPoolExecutor(max_workers=worker_count)
-    try:
-        results_iter = executor.map(
-            _run_transcode_job,
-            jobs,
-            chunksize=resolved_dispatch_chunksize,
-        )
+    with ProcessPoolExecutor(max_workers=worker_count) as executor:
+        results_iter = executor.map(run_job, paths, chunksize=resolved_dispatch_chunksize)
         return _collect_summary(
             results_iter,
             input_root=resolved_input_root,
@@ -338,8 +293,6 @@ def transcode_many(
             total_count=total_count,
             progress_callback=progress_callback,
         )
-    finally:
-        executor.shutdown()
 
 
 def transcode_tree(
@@ -369,6 +322,10 @@ def transcode_tree(
 
     Returns:
         当前批次的转码汇总结果。
+
+    Raises:
+        FileNotFoundError: 输入根目录不存在或不是目录。
+        ValueError: 扫描结果越界、目标重复或目标与输入重合。
     """
 
     resolved_input_root = resolve_root(input_root)

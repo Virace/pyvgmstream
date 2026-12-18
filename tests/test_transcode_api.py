@@ -3,17 +3,76 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
+import pytest
+
 import pyvgmstream.transcode as transcode_mod
 from pyvgmstream import (
     BatchTranscodeItemResult,
     BatchTranscodeProgress,
     BatchTranscodeSummary,
     SampleFormat,
+    decode_to_wav_file,
     open_stream,
     transcode_many,
     transcode_tree,
 )
 from tests.wav_header import inspect_wav_file
+
+
+def test_transcode_many_rejects_duplicate_targets_before_writing(tmp_path: Path) -> None:
+    """扁平输出不能把两条同名输入计为两次成功。"""
+
+    sources = [tmp_path / folder / "123.wem" for folder in ("A", "B")]
+    target = tmp_path / "123.wav"
+    target.write_bytes(b"keep")
+    for source in sources:
+        source.parent.mkdir()
+        source.write_bytes(b"input")
+
+    with pytest.raises(ValueError) as error:
+        transcode_many(iter(sources), tmp_path, workers=1)
+
+    assert all(str(path) in str(error.value) for path in [*sources, target])
+    assert target.read_bytes() == b"keep"
+
+
+def test_transcode_many_rejects_output_overlapping_later_input(tmp_path: Path) -> None:
+    """前一项的输出不得覆盖后续输入，即使两项的输出不同。"""
+
+    source = tmp_path / "media.wem"
+    other = tmp_path / "out" / "media.wav"
+    other.parent.mkdir()
+    other.write_bytes(b"keep")
+    with pytest.raises(ValueError) as error:
+        transcode_many([source, other], other.parent, input_root=tmp_path, workers=2)
+
+    assert str(source) in str(error.value) and str(other) in str(error.value)
+    assert other.read_bytes() == b"keep"
+
+
+def test_transcode_many_checks_entire_input_root_before_export(tmp_path: Path) -> None:
+    """越界输入位于末尾时，首项也不能落盘。"""
+
+    root = Path(".temp/wem").resolve()
+    first = next(root.glob("*.wem"))
+    output = tmp_path / "out"
+    with pytest.raises(ValueError) as error:
+        transcode_many([first, tmp_path / "outside.wem"], output, input_root=root, workers=1)
+
+    assert "outside.wem" in str(error.value)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("export", [decode_to_wav_file, transcode_mod.transcode_one])
+def test_single_export_rejects_input_alias(tmp_path: Path, export) -> None:
+    """通过路径别名导出时也要保留原始输入。"""
+
+    source = tmp_path / "input.wem"
+    original = next(Path(".temp/wem").glob("*.wem")).read_bytes()
+    source.write_bytes(original)
+    with pytest.raises(ValueError):
+        export(source, tmp_path / "sub" / ".." / source.name)
+    assert source.read_bytes() == original
 
 
 def test_transcode_tree_returns_summary_and_writes_wav(tmp_path: Path) -> None:
@@ -76,10 +135,8 @@ def test_transcode_many_reports_progress_snapshot(tmp_path: Path, monkeypatch) -
     seen: list[BatchTranscodeProgress] = []
     notified = threading.Event()
 
-    def fake_run(job: tuple[str, str, str | None, int, int]) -> BatchTranscodeItemResult:
-        source_text, output_root_text, _input_root_text, _chunk_frames, _sample_format_value = job
-        source_path = Path(source_text)
-        output_path = Path(output_root_text) / f"{source_path.stem}.wav"
+    def fake_run(paths: tuple[Path, Path], **kwargs) -> BatchTranscodeItemResult:
+        source_path, output_path = paths
         if source_path.name == "b.wem":
             return BatchTranscodeItemResult(
                 source_path=source_path,
@@ -129,10 +186,8 @@ def test_transcode_many_does_not_block_on_progress_callback(tmp_path: Path, monk
     errors: list[Exception] = []
     summaries: list[BatchTranscodeSummary] = []
 
-    def fake_run(job: tuple[str, str, str | None, int, int]) -> BatchTranscodeItemResult:
-        source_text, output_root_text, _input_root_text, _chunk_frames, _sample_format_value = job
-        source = Path(source_text)
-        output_path = Path(output_root_text) / f"{source.stem}.wav"
+    def fake_run(paths: tuple[Path, Path], **kwargs) -> BatchTranscodeItemResult:
+        source, output_path = paths
         return BatchTranscodeItemResult(
             source_path=source,
             output_path=output_path,

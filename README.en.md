@@ -69,7 +69,9 @@ If you are installing from a PyPI source distribution, the vendored `vgmstream` 
 
 Build a wheel from the current repository:
 
-- `uv build --wheel`
+- `uv build --wheel --python 3.15`
+
+Develop and test with standard CPython 3.15 and JIT disabled. Run `uv sync --dev`, create `.temp/`, then run `uv run python -m pytest`.
 
 Install from the current repository:
 
@@ -193,9 +195,12 @@ from pyvgmstream import BatchTranscodeProgress, transcode_tree
 def on_progress(progress: BatchTranscodeProgress) -> None:
     print(progress.completed_count, progress.total_count, progress.failed_count)
 
-summary = transcode_tree("input_wem", "output_wav", workers=4, progress_callback=on_progress)
-print(summary.processed_count, summary.failed_count)
+if __name__ == "__main__":
+    summary = transcode_tree("input_wem", "output_wav", workers=4, progress_callback=on_progress)
+    print(summary.processed_count, summary.failed_count)
 ```
+
+`transcode_tree()` preserves relative directories. When using `transcode_many()` with identically named files in different directories, pass a common `input_root`. Conflicting destinations and sources outside the specified root raise `ValueError` before any files are written.
 
 `progress_callback` receives `BatchTranscodeProgress` snapshots asynchronously from the parent process, and callback exceptions do not interrupt transcoding.
 
