@@ -1,11 +1,25 @@
 from __future__ import annotations
 
+from hashlib import sha256
 from pathlib import Path
+import wave
 
 import pytest
 
-from pyvgmstream import DecodeResult, SampleFormat, decode_to_wav_bytes, decode_to_wav_file, open_stream
-from pyvgmstream import _native
+from pyvgmstream import (
+    WWISE_VORBIS_WAV_RULE,
+    DecodeConfig,
+    DecodeResult,
+    SampleFormat,
+    _native,
+    decode_buffer_to_wav_file,
+    decode_to_wav_bytes,
+    decode_to_wav_file,
+    open_stream,
+    probe,
+    probe_buffer,
+    transcode_many,
+)
 from tests.wav_header import inspect_wav_file, inspect_wav_header
 
 
@@ -15,6 +29,53 @@ def _sample_wem() -> Path:
     if sample is None:
         pytest.skip("no real .wem sample is available under .temp/wem")
     return sample
+
+
+def test_wav_rule_follows_input_codec_and_successful_export(tmp_path: Path) -> None:
+    """同为 .wem 且都输出 PCM16，只有 Wwise Vorbis 成品能标注 v1。"""
+    tone = Path(__file__).resolve().parents[1] / "docs/wav-reproduction/tone.wem"
+    pcm = tmp_path / "pcm.wem"
+    with wave.open(str(pcm), "wb") as source:
+        source.setparams((1, 2, 44100, 0, "NONE", ""))
+        source.writeframes(b"\x01\x00" * 1024)
+
+    config = DecodeConfig(sample_format=SampleFormat.PCM16, ignore_loop=True)
+    for path, expected in ((tone, WWISE_VORBIS_WAV_RULE), (pcm, None)):
+        data = path.read_bytes()
+        assert probe(path, config=config).wav_rule == expected
+        assert probe_buffer(data, filename_hint=path.name, config=config).wav_rule == expected
+        with open_stream(path, config=config) as stream:
+            assert stream.wav_rule == expected
+        result = decode_buffer_to_wav_file(
+            data, tmp_path / f"{path.stem}.wav", filename_hint=path.name, config=config
+        )
+        assert result.wav_rule == expected
+
+    summary = transcode_many(
+        [tone, pcm, tmp_path / "missing.wem"], tmp_path / "batch", workers=1, config=config
+    )
+    assert [(item.success, item.wav_rule) for item in summary.results] == [
+        (True, WWISE_VORBIS_WAV_RULE), (True, None), (False, None)
+    ]
+
+
+def test_wwise_vorbis_v1_matches_standalone_decoder() -> None:
+    # 由独立的官方 CLI 浮点输出和量化规则核对，摘要包括 RIFF 头和末帧。
+    sample = Path(".temp/wem/117059578.wem")
+    if not sample.is_file():
+        pytest.skip("缺少本地 Wwise Vorbis 校验样本 117059578.wem")
+    assert sha256(sample.read_bytes()).hexdigest() == (
+        "1c677e8be890128cc1da1c87d21ef83e7a95ba4884faf6603d98a058da905ade"
+    )
+    digests = {
+        SampleFormat.FLOAT: "09b95ac476f83ad171cdb9965b1b58ac34e8fd7c1fd301decc2eef79b80ebf47",
+        SampleFormat.PCM16: "44b39a6f6f864a0c241192665b977239012d3260d258d43a668b295f09c9edbd",
+        SampleFormat.PCM24: "7a6c100e4e3c75c3c62db1f58fdb15e8f6640d06c45affb43c725f5974205ba8",
+        SampleFormat.PCM32: "8ef84306be527205c540e88da9ade1669d8ad58ad10ff3d5d12e19c5738d8399",
+    }
+    for fmt, digest in digests.items():
+        cfg = DecodeConfig(sample_format=fmt, ignore_loop=True)
+        assert sha256(decode_to_wav_bytes(sample, config=cfg)).hexdigest() == digest, fmt
 
 
 def test_decode_to_wav_bytes_returns_valid_wav() -> None:

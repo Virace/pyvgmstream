@@ -28,10 +28,10 @@ class DecodeConfig:
     """控制解码输出语义的轻量配置。
 
     Attributes:
-        sample_format: 若设置，则请求上游把输出缓冲区重映射为指定采样格式；
-            若为 `None`，则保留上游默认输出格式。
-        ignore_loop: 若设置，则显式覆盖上游 loop 处理策略；
-            若为 `None`，则保留上游默认 loop 语义。
+        sample_format: 为 `None` 时，单声道和立体声 Wwise Vorbis 默认输出 Float32，
+            其他输入沿用上游默认格式。指定整数格式时，前者从 Float32 直接量化。
+        ignore_loop: 为 `True` 时忽略循环，为 `False` 时保留循环处理。
+            为 `None` 时沿用上游默认策略。
     """
 
     sample_format: SampleFormat | None = None
@@ -64,6 +64,7 @@ class StreamInfo:
         codec_name: 上游 codec 描述。
         layout_name: 上游 layout 描述。
         meta_name: 上游 meta 描述。
+        wav_rule: 当前流采用的 WAV 转换规则。无对应规则时为 `None`。
     """
 
     source_path: str
@@ -87,6 +88,7 @@ class StreamInfo:
     codec_name: str
     layout_name: str
     meta_name: str
+    wav_rule: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +101,7 @@ class DecodeResult:
         channels: 导出 WAV 的声道数。
         frame_count: 导出的总帧数。
         byte_count: 导出文件总字节数。
+        wav_rule: 导出采用的 WAV 转换规则。无对应规则时为 `None`。
     """
 
     output_path: Path
@@ -106,3 +109,4 @@ class DecodeResult:
     channels: int
     frame_count: int
     byte_count: int
+    wav_rule: str | None = None

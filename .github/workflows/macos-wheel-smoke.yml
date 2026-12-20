@@ -33,8 +33,7 @@ jobs:
           CIBW_BUILD: "cp310-macosx_arm64"
           CIBW_BUILD_VERBOSITY: "1"
           CIBW_ARCHS: "arm64"
-          CIBW_BEFORE_ALL_MACOS: >-
-            brew install pkg-config libvorbis
+          CIBW_TEST_COMMAND: 'python -I "{project}/scripts/check_wheel.py"'
         run: python -m cibuildwheel --output-dir dist
 
       - name: 上传 wheel 构建产物

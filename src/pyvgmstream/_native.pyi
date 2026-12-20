@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Callable, TypedDict
 
+WWISE_VORBIS_WAV_RULE: str
+
 
 class ProbeResult(TypedDict):
     source_path: str
@@ -10,6 +12,7 @@ class ProbeResult(TypedDict):
     sample_rate: int
     sample_format: int
     sample_size: int
+    wav_rule: str | None
     channels: int
     input_channels: int
     channel_layout: int
@@ -66,6 +69,9 @@ class NativeStreamHandle:
     def sample_size(self) -> int: ...
 
     @property
+    def wav_rule(self) -> str | None: ...
+
+    @property
     def channels(self) -> int: ...
 
     @property
@@ -120,6 +126,9 @@ class NativeBufferStreamHandle:
 
     @property
     def sample_size(self) -> int: ...
+
+    @property
+    def wav_rule(self) -> str | None: ...
 
     @property
     def channels(self) -> int: ...

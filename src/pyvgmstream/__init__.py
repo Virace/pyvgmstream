@@ -1,5 +1,6 @@
 """`pyvgmstream` 的公开 Python 包入口。"""
 
+from . import _native
 from .api import (
     decode_buffer_to_wav_bytes,
     decode_buffer_to_wav_file,
@@ -24,6 +25,7 @@ from .transcode import (
 )
 
 __all__ = [
+    "WWISE_VORBIS_WAV_RULE",
     "PyVGMStreamError",
     "LogLevel",
     "set_log_callback",
@@ -52,4 +54,11 @@ __all__ = [
     "transcode_tree",
 ]
 
-__version__ = "0.1.2"
+WWISE_VORBIS_WAV_RULE = "wwise-vorbis-v1"
+if getattr(_native, "WWISE_VORBIS_WAV_RULE", None) != WWISE_VORBIS_WAV_RULE:
+    raise ImportError(
+        "pyvgmstream WAV rule mismatch between Python and _native. "
+        "Rebuild or reinstall pyvgmstream."
+    )
+
+__version__ = "0.2.0"

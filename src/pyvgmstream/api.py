@@ -23,10 +23,10 @@ def probe(
     Args:
         path: 输入音频路径。
         subsong: 要读取的 subsong 编号，`0` 表示默认值。
-        config: 可选的解码配置；若未设置，则保留上游默认语义。
+        config: 可选的输出格式和循环设置，默认值见 `DecodeConfig`。
 
     Returns:
-        StreamInfo: 当前流的只读元信息。
+        StreamInfo: 当前流的只读元信息，`wav_rule` 标识适用的 WAV 转换规则。
     """
 
     from . import _native
@@ -51,10 +51,10 @@ def probe_buffer(
         data: 完整输入音频数据。
         filename_hint: 提供给上游的文件名提示，扩展名会参与格式判断。
         subsong: 要读取的 subsong 编号，`0` 表示默认值。
-        config: 可选的解码配置；若未设置，则保留上游默认语义。
+        config: 可选的输出格式和循环设置，默认值见 `DecodeConfig`。
 
     Returns:
-        StreamInfo: 当前流的只读元信息。
+        StreamInfo: 当前流的只读元信息，`wav_rule` 标识适用的 WAV 转换规则。
     """
 
     buffer_data = _coerce_buffer_input(data)
@@ -99,6 +99,7 @@ def _build_stream_info(native_result: dict[str, object]) -> StreamInfo:
         codec_name=native_result["codec_name"],
         layout_name=native_result["layout_name"],
         meta_name=native_result["meta_name"],
+        wav_rule=native_result["wav_rule"],
     )
 
 
@@ -113,10 +114,10 @@ def open_stream(
     Args:
         path: 输入音频路径。
         subsong: 要打开的 subsong 编号，`0` 表示默认值。
-        config: 可选的解码配置；若未设置，则保留上游默认语义。
+        config: 可选的输出格式和循环设置，默认值见 `DecodeConfig`。
 
     Returns:
-        StreamHandle: 可持续读取当前输出格式帧数据的流句柄。
+        StreamHandle: 逐块读取解码帧的流句柄，可在关闭前读取 `wav_rule`。
 
     Raises:
         TypeError: 传入了不受支持的配置对象。
@@ -150,10 +151,10 @@ def open_stream_from_buffer(
         data: 完整输入音频数据。
         filename_hint: 提供给上游的文件名提示，扩展名会参与格式判断。
         subsong: 要打开的 subsong 编号，`0` 表示默认值。
-        config: 可选的解码配置；若未设置，则保留上游默认语义。
+        config: 可选的输出格式和循环设置，默认值见 `DecodeConfig`。
 
     Returns:
-        StreamHandle: 可持续读取当前输出格式帧数据的流句柄。
+        StreamHandle: 逐块读取解码帧的流句柄，可在关闭前读取 `wav_rule`。
     """
 
     buffer_data = _coerce_buffer_input(data)
@@ -185,10 +186,10 @@ def decode_to_wav_file(
     Args:
         in_path: 输入音频路径。
         out_path: 输出 WAV 路径。
-        config: 可选的解码配置；若未设置，则保留上游当前输出采样格式。
+        config: 可选的输出格式和循环设置，默认值见 `DecodeConfig`。
 
     Returns:
-        DecodeResult: 导出结果摘要。
+        DecodeResult: 导出结果摘要，`wav_rule` 标识本次采用的 WAV 转换规则。
 
     Raises:
         ValueError: 输出与输入指向同一文件。
@@ -203,10 +204,10 @@ def decode_to_wav_bytes(path: PathInput, *, config: DecodeConfig | None = None) 
 
     Args:
         path: 输入音频路径。
-        config: 可选的解码配置；若未设置，则保留上游当前输出采样格式。
+        config: 可选的输出格式和循环设置，默认值见 `DecodeConfig`。
 
     Returns:
-        bytes: 完整 WAV 负载。
+        bytes: 完整 WAV 字节。如需 `wav_rule`，用相同输入和配置调用 `probe()`。
     """
 
     with open_stream(path, config=config) as stream:
@@ -226,10 +227,10 @@ def decode_buffer_to_wav_file(
         data: 完整输入音频数据。
         out_path: 输出 WAV 路径。
         filename_hint: 提供给上游的文件名提示，扩展名会参与格式判断。
-        config: 可选的解码配置；若未设置，则保留上游默认语义。
+        config: 可选的输出格式和循环设置，默认值见 `DecodeConfig`。
 
     Returns:
-        DecodeResult: 导出结果摘要。
+        DecodeResult: 导出结果摘要，`wav_rule` 标识本次采用的 WAV 转换规则。
     """
 
     target = resolve_root(out_path)
@@ -248,10 +249,10 @@ def decode_buffer_to_wav_bytes(
     Args:
         data: 完整输入音频数据。
         filename_hint: 提供给上游的文件名提示，扩展名会参与格式判断。
-        config: 可选的解码配置；若未设置，则保留上游默认语义。
+        config: 可选的输出格式和循环设置，默认值见 `DecodeConfig`。
 
     Returns:
-        bytes: 完整 WAV 负载。
+        bytes: 完整 WAV 字节。如需 `wav_rule`，用相同输入、提示名和配置调用 `probe_buffer()`。
     """
 
     with open_stream_from_buffer(data, filename_hint=filename_hint, config=config) as stream:

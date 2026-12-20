@@ -2,209 +2,86 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/pyvgmstream)](https://pypi.org/project/pyvgmstream/)
 
-English version: `README.en.md`
+[English](README.en.md)
 
-`pyvgmstream` 是一个面向 Python 的 `vgmstream` 公共 API 包装层。
+`pyvgmstream` 是 `vgmstream` 公共 C API（`libvgmstream`）的 Python 原生绑定与薄封装，面向 `.wem` 音频的元信息探测、流式解码、WAV 导出与批量转码，并提供可选的本地播放会话层。单声道与立体声 Wwise Vorbis 支持按 [`wwise-vorbis-v1`](docs/wav-reproduction/README.md) 规范复现逐字节一致的 WAV 输出。
 
-## 公开 API
+## 核心能力
 
-- `probe()`：读取流元数据
-- `probe_buffer()`：读取内存输入的流元数据
-- `open_stream()`：打开保持上游输出采样格式的解码流
-- `open_stream_from_buffer()`：从内存输入打开解码流
-- `set_log_callback()` / `disable_log_callback()`：配置或关闭上游全局日志回调
-- `decode_to_wav_file()`：解码并导出为 WAV 文件
-- `decode_to_wav_bytes()`：解码并导出为 WAV 字节
-- `decode_buffer_to_wav_file()` / `decode_buffer_to_wav_bytes()`：把内存输入解码并导出为 WAV
-- `transcode_many()` / `transcode_tree()`：批量转码为 WAV
-- `BatchTranscodeProgress`：批量转码进度快照
-- `PlaybackSession` / `PlaybackSnapshot` / `PCM16Sink`：播放控制核心
-- `pyvgmstream.playback.backends.sounddevice.create_sounddevice_session()`：默认可选播放后端
+- **元信息与流式解码**：支持本地文件与内存字节输入，按需读取 `Float32` / `PCM16` / `PCM24` / `PCM32` 交错帧，支持 `seek`、`reset` 与上游日志回调。
+- **WAV 导出与批量转码**：提供 `decode_to_wav_file()`、`decode_to_wav_bytes()` 及内存输入变体，以及支持多进程与进度回调的 `transcode_tree()` / `transcode_many()`。
+- **Wwise Vorbis 确定性输出**：默认将单声道和立体声 Wwise Vorbis 解码为 Float32；请求整数位深时从 Float32 直接就近取偶量化并饱和，通过 `wav_rule` 标识生效规则。
+- **可选播放控制**：提供后端无关的 `PlaybackSession` / `PCM16Sink`，并内置基于 `sounddevice` 的默认播放后端。
 
-基于 `open_stream()` 返回的 `StreamHandle`，当前可用的方法和属性包括：
+## 安装
 
-- 读取当前输出格式帧数据：`read_frames(frame_count)`
-- 显式读取 PCM16：`read_pcm16(frame_count)`，仅在当前流已经是 PCM16 或显式请求 PCM16 时可用
-- 查询解码进度：`tell_samples()` / `tell_seconds()` / `done`
-- 流位置控制：`seek_samples()` / `seek_seconds()` / `reset()`
-- 读取上游格式元信息：`sample_format` / `sample_size` / `input_channels` / `channel_layout` / `stream_samples` / `play_samples` / `duration_seconds` / `stream_bitrate` / `loop_start` / `loop_end` / `play_forever`
+支持 Python `>=3.10`，提供 Windows `x64`、Linux `x86_64` 与 macOS `arm64` 预编译 wheel：
 
-## 安装与构建
+```bash
+pip install pyvgmstream
 
-如果发布产物中已经包含与你的 Python 版本和平台匹配的 wheel，优先使用 wheel 安装：
+# 如需默认本地播放后端（sounddevice）
+pip install "pyvgmstream[playback]"
+```
 
-- `pip install pyvgmstream`
+需要从源码编译、打包 wheel 或配置本地开发环境，见 [构建与开发指南](docs/building.md)。
 
-如果没有匹配的 wheel，请按下面的源码构建前提准备环境。
+## 快速上手
 
-### 源码构建前提
-
-- Windows：
-  - Python `>=3.10`
-  - CMake `>=3.20`
-  - Visual Studio Build Tools
-  - `Desktop development with C++`
-- macOS：
-  - Python `>=3.10`
-  - Xcode Command Line Tools
-  - `brew install cmake pkg-config libvorbis`
-- Linux：
-  - Python `>=3.10`
-  - `sudo apt-get update`
-  - `sudo apt-get install -y gcc g++ make cmake build-essential git pkg-config libvorbis-dev`
-
-需要对照上游构建文档时，参考：
-
-- `vendor/vgmstream/doc/BUILD.md`
-- `vendor/vgmstream/doc/BUILD-LIB.md`
-
-如果你是从 GitHub 仓库源码安装，还需要带上 submodule：
-
-- `git clone --recursive https://github.com/Virace/pyvgmstream`
-- 或者在 clone 后执行 `git submodule update --init --recursive`
-
-如果你是从 PyPI 下载源码分发包，vendored `vgmstream` 已经包含在 sdist 中，不需要再额外初始化 submodule，但仍然需要本地编译环境。
-
-### 常见安装路径
-
-从当前仓库源码构建 wheel：
-
-- `uv build --wheel --python 3.15`
-
-开发和联调使用标准 CPython 3.15，关闭 JIT。用 `uv sync --dev` 准备环境，创建 `.temp/` 后运行 `uv run python -m pytest`。
-
-从当前仓库源码安装：
-
-- `uv pip install .`
-- `pip install .`
-
-如果需要默认的本地播放后端，可安装可选 extra：
-
-- `pip install "pyvgmstream[playback]"`
-
-强制走源码构建安装：
-
-- `pip install --no-binary pyvgmstream pyvgmstream`
-
-### 当前说明
-
-- 当前项目的正式支持范围为 Python `>=3.10`。
-- 发布 workflow 会从 Python `3.10` 起覆盖三平台构建。
-- 平台目标当前收敛为：
-  - Windows：`x64`
-  - Linux：`x86_64`
-  - macOS：`arm64`
-- 当前不计划为 macOS 提供 `x64` wheel。
-
-## 使用示例
-
-读取元数据：
+### 探测元信息与流式读取
 
 ```python
-from pyvgmstream import probe
+from pyvgmstream import open_stream, probe
 
 info = probe("example.wem")
-print(info.sample_rate, info.channels, info.duration_seconds, info.codec_name)
-```
-
-读取内存中的 `.wem` 数据：
-
-```python
-from pyvgmstream import probe_buffer
-
-buffer_info = probe_buffer(wem_bytes, filename_hint="sound.wem")
-print(buffer_info.sample_rate, buffer_info.sample_format)
-```
-
-接入上游日志：
-
-```python
-from pyvgmstream import LogLevel, disable_log_callback, set_log_callback
-
-set_log_callback(lambda level, message: print(level, message), level=LogLevel.INFO)
-# ... 执行 probe/open_stream/decode 等操作
-disable_log_callback()
-```
-
-读取保持上游输出采样格式的解码流：
-
-```python
-from pyvgmstream import open_stream
+print(info.sample_rate, info.channels, info.duration_seconds, info.codec_name, info.wav_rule)
 
 with open_stream("example.wem") as stream:
     chunk = stream.read_frames(4096)
-    print(stream.sample_format, stream.sample_size, len(chunk))
-    print(stream.tell_seconds(), stream.duration_seconds, stream.done)
+    print(stream.sample_format, stream.sample_size, len(chunk), stream.tell_seconds())
 ```
 
-从内存输入打开解码流：
+### 导出 WAV 文件与字节
 
 ```python
-from pyvgmstream import open_stream_from_buffer
+from pyvgmstream import (
+    DecodeConfig,
+    SampleFormat,
+    WWISE_VORBIS_WAV_RULE,
+    decode_to_wav_bytes,
+    decode_to_wav_file,
+)
 
-with open_stream_from_buffer(wem_bytes, filename_hint="sound.wem") as stream:
-    chunk = stream.read_frames(4096)
-    print(stream.sample_rate, len(chunk))
-```
-
-如果你明确需要 PCM16 便捷层，可以显式请求：
-
-```python
-from pyvgmstream import DecodeConfig, SampleFormat, open_stream
-
-with open_stream("example.wem", config=DecodeConfig(sample_format=SampleFormat.PCM16)) as stream:
-    chunk = stream.read_pcm16(4096)
-    print(len(chunk))
-```
-
-导出 WAV 文件：
-
-```python
-from pyvgmstream import decode_to_wav_file
-
+# 默认输出（单/双声道 Wwise Vorbis 默认 Float32，其他格式沿用上游默认）
 result = decode_to_wav_file("example.wem", "example.wav")
-print(result.output_path, result.frame_count)
-```
+print(result.output_path, result.frame_count, result.wav_rule)
 
-默认 WAV 导出会保留当前流的上游输出格式；如果下游想显式请求 `PCM16` / `PCM24` / `PCM32`，可以在 `config` 里传入对应的 `SampleFormat`。
+# 显式指定 PCM16 并忽略循环，按 wwise-vorbis-v1 规则导出
+config = DecodeConfig(sample_format=SampleFormat.PCM16, ignore_loop=True)
+pcm16 = decode_to_wav_file("example.wem", "pcm16.wav", config=config)
+assert pcm16.wav_rule == WWISE_VORBIS_WAV_RULE
 
-导出 WAV 字节：
-
-```python
-from pyvgmstream import decode_to_wav_bytes
-
-payload = decode_to_wav_bytes("example.wem")
+# 直接获取完整 WAV 字节
+payload = decode_to_wav_bytes("example.wem", config=config)
 print(len(payload))
 ```
 
-直接把内存中的数据转成 WAV：
-
-```python
-from pyvgmstream import decode_buffer_to_wav_bytes
-
-payload = decode_buffer_to_wav_bytes(wem_bytes, filename_hint="sound.wem")
-print(len(payload))
-```
-
-递归批量转码为 WAV：
+### 递归批量转码为 WAV
 
 ```python
 from pyvgmstream import BatchTranscodeProgress, transcode_tree
 
 
 def on_progress(progress: BatchTranscodeProgress) -> None:
-    print(progress.completed_count, progress.total_count, progress.failed_count)
+    print(f"{progress.completed_count}/{progress.total_count} (failed={progress.failed_count})")
+
 
 if __name__ == "__main__":
     summary = transcode_tree("input_wem", "output_wav", workers=4, progress_callback=on_progress)
-    print(summary.processed_count, summary.failed_count)
+    print(summary.success_count, summary.failed_count)
 ```
 
-`transcode_tree()` 保留相对目录。用 `transcode_many()` 处理不同目录下的同名文件时，请传入共同的 `input_root`。目标冲突或越界会在写入前抛出 `ValueError`。详见[批量转码](docs/api.md#6-批量转码)。
-
-`progress_callback` 会在父进程汇总结果时异步收到 `BatchTranscodeProgress`，回调异常不会中断转码。
-
-使用默认可选播放后端：
+### 本地播放（可选）
 
 ```python
 from pyvgmstream.playback.backends.sounddevice import create_sounddevice_session
@@ -215,15 +92,21 @@ session.wait()
 print(session.snapshot().duration_seconds)
 ```
 
-更完整的 API 说明见：
+## 文档
 
-- `docs/api.md`
+- [API 参考](docs/api.md)：完整公开接口、模型定义、参数与行为契约（含内存输入、日志桥接与自定义 `PCM16Sink`）
+- [能力与平台边界](docs/capability-matrix.md)：已支持与未支持能力、平台与格式范围速查
+- [Wwise Vorbis WAV 规范与独立复现](docs/wav-reproduction/README.md)：`wwise-vorbis-v1` 量化与封装定义、无 Python 复现步骤与缓存约定
+- [构建与开发指南](docs/building.md)：三平台编译前提、submodule/sdist 差异、wheel 打包与本地测试验证
+- [上游绑定与维护说明](docs/developer-upstream-binding.md)：架构分层、vendored 上游映射与维护入口
 
 ## 许可证
 
-- 包装层自有代码使用 `BSD-3-Clause`，见 `LICENSE`
-- 第三方组件与许可证文本见 `THIRD_PARTY_NOTICES.md`
-- 当前收录的第三方许可证文本包括：
+- 包装层自有代码使用 `BSD-3-Clause`，见 [LICENSE](LICENSE)
+- 第三方组件与许可证索引见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- 收录的第三方许可证文本：
   - `LICENSES/pybind11.txt`
+  - `LICENSES/libogg-1.3.5.txt`
+  - `LICENSES/libvorbis-1.3.7.txt`
   - `vendor/vgmstream/COPYING`
   - `vendor/vgmstream/ext_libs/licenses/*`

@@ -27,11 +27,10 @@ def test_cmake_uses_vendored_vgmstream_checkout() -> None:
     assert "PYVGMSTREAM_VGMSTREAM_ROOT" not in cmake_text
 
     assert "vendor/vgmstream" in adapter_text
-    assert 'set(VGM_SOURCE_DIR "${vgm_source_dir}")' in adapter_text
-    assert 'set(VGM_BINARY_DIR "${vgm_binary_dir}")' in adapter_text
-    assert 'include("${vgm_source_dir}/cmake/vgmstream.cmake")' in adapter_text
-    assert 'add_subdirectory("${vgm_source_dir}/src" "${vgm_binary_dir}/src" EXCLUDE_FROM_ALL)' in adapter_text
-    assert 'add_library(pyvgmstream::vgmstream ALIAS pyvgmstream_vgmstream)' in adapter_text
+    recipe = repo_root.joinpath("src/native/vorbis/CMakeLists.txt").read_text(encoding="utf-8")
+    assert 'include("${VGM_SOURCE_DIR}/cmake/vgmstream.cmake")' in recipe
+    assert 'add_subdirectory("${VGM_SOURCE_DIR}/src" vgm)' in recipe
+    assert 'add_library(pyvgmstream::vgmstream ALIAS libvgmstream)' in adapter_text
 
 
 def test_repo_ships_local_build_scripts() -> None:
@@ -89,27 +88,26 @@ def test_pytest_runtime_temp_stays_under_dot_temp() -> None:
     assert 'cache_dir = ".temp/.pytest_cache"' in pyproject_text
 
 
-def test_cmake_isolates_windows_specific_runtime_packaging() -> None:
+def test_installed_native_has_no_external_vorbis_runtime() -> None:
     repo_root = Path(__file__).resolve().parents[1]
-    cmake_text = repo_root.joinpath("CMakeLists.txt").read_text(encoding="utf-8")
-    adapter_text = repo_root.joinpath("cmake", "resolve_vgmstream.cmake").read_text(encoding="utf-8")
-
-    assert "/utf-8" in cmake_text
-    assert "if(WIN32)" in adapter_text
-    assert 'COMMAND lib' in adapter_text
-    assert 'list(APPEND runtime_files "${vorbis_dll}")' in adapter_text
+    subprocess.run(
+        [sys.executable, "-I", str(repo_root / "scripts" / "check_wheel.py")],
+        check=True,
+    )
 
 
 def test_readme_clarifies_wav_only_scope_and_build_flow() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     readme_text = repo_root.joinpath("README.md").read_text(encoding="utf-8")
+    building_text = repo_root.joinpath("docs", "building.md").read_text(encoding="utf-8")
 
     assert "decode_to_wav_file()" in readme_text
     assert "decode_to_wav_bytes()" in readme_text
-    assert "uv build --wheel" in readme_text
-    assert "pip install ." in readme_text
-    assert "uv pip install ." in readme_text
-    assert "git submodule update --init --recursive" in readme_text
+    assert "docs/building.md" in readme_text
+    assert "uv build --wheel" in building_text
+    assert "pip install ." in building_text
+    assert "uv pip install ." in building_text
+    assert "git submodule update --init --recursive" in building_text
 
 
 def test_native_module_centralizes_upstream_bridge_helpers() -> None:

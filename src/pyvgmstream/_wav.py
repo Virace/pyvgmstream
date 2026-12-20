@@ -39,6 +39,7 @@ def write_wav_file(
                     channels=stream.channels,
                     frame_count=frames,
                     byte_count=output.tell(),
+                    wav_rule=stream.wav_rule,
                 )
         replace_output(pending, target)
         return result

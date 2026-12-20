@@ -141,6 +141,7 @@ def test_probe_exposes_sample_format_metadata(monkeypatch: pytest.MonkeyPatch) -
             "codec_name": "codec",
             "layout_name": "layout",
             "meta_name": "meta",
+            "wav_rule": None,
             "sample_format": SampleFormat.PCM24.value,
             "sample_size": 3,
         }
@@ -195,6 +196,7 @@ def test_probe_passes_requested_decode_config(monkeypatch: pytest.MonkeyPatch) -
             "codec_name": "codec",
             "layout_name": "layout",
             "meta_name": "meta",
+            "wav_rule": None,
             "sample_format": sample_format or SampleFormat.PCM24.value,
             "sample_size": 3,
         }

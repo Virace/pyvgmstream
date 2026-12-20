@@ -7,8 +7,10 @@ from pyvgmstream import _native
 
 
 def test_public_api_exports_expected_entrypoints() -> None:
-    assert pyvgmstream.__version__ == "0.1.2"
+    assert pyvgmstream.__version__ == "0.2.0"
+    assert pyvgmstream.WWISE_VORBIS_WAV_RULE == "wwise-vorbis-v1"
     assert pyvgmstream.__all__ == [
+        "WWISE_VORBIS_WAV_RULE",
         "PyVGMStreamError",
         "LogLevel",
         "set_log_callback",

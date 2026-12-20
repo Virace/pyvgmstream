@@ -26,6 +26,7 @@ class FakeNativeBufferStreamHandle:
         self.sample_rate = 48000
         self.sample_format = sample_format or SampleFormat.PCM24.value
         self.sample_size = 3 if self.sample_format == SampleFormat.PCM24.value else 2
+        self.wav_rule = None
         self.channels = 2
         self.input_channels = 2
         self.channel_layout = 3
@@ -94,6 +95,7 @@ def test_probe_buffer_passes_bytes_and_filename_hint(monkeypatch: pytest.MonkeyP
             "codec_name": "codec",
             "layout_name": "layout",
             "meta_name": "meta",
+            "wav_rule": None,
             "sample_format": SampleFormat.PCM24.value,
             "sample_size": 3,
         }
