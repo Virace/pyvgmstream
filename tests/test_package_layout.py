@@ -99,13 +99,15 @@ def test_installed_native_has_no_external_vorbis_runtime() -> None:
 def test_readme_clarifies_wav_only_scope_and_build_flow() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     readme_text = repo_root.joinpath("README.md").read_text(encoding="utf-8")
+    building_text = repo_root.joinpath("docs", "building.md").read_text(encoding="utf-8")
 
     assert "decode_to_wav_file()" in readme_text
     assert "decode_to_wav_bytes()" in readme_text
-    assert "uv build --wheel" in readme_text
-    assert "pip install ." in readme_text
-    assert "uv pip install ." in readme_text
-    assert "git submodule update --init --recursive" in readme_text
+    assert "docs/building.md" in readme_text
+    assert "uv build --wheel" in building_text
+    assert "pip install ." in building_text
+    assert "uv pip install ." in building_text
+    assert "git submodule update --init --recursive" in building_text
 
 
 def test_native_module_centralizes_upstream_bridge_helpers() -> None:
