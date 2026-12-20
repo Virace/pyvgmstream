@@ -6,6 +6,8 @@
 
 `pyvgmstream` 是 `vgmstream` 公共 C API（`libvgmstream`）的 Python 原生绑定与薄封装，面向 `.wem` 音频的元信息探测、流式解码、WAV 导出与批量转码，并提供可选的本地播放会话层。单声道与立体声 Wwise Vorbis 支持按 [`wwise-vorbis-v1`](docs/wav-reproduction/README.md) 规范复现逐字节一致的 WAV 输出。
 
+同仓的 [`vgmstream-lite`](web/README.md) 将公共解码器编译成 JS/WASM，供浏览器读取本地 Wwise Vorbis、Wwise PCM16 与普通 Ogg Vorbis，支持独立试听和 WAV 保存。
+
 ## 核心能力
 
 - **元信息与流式解码**：支持本地文件与内存字节输入，按需读取 `Float32` / `PCM16` / `PCM24` / `PCM32` 交错帧，支持 `seek`、`reset` 与上游日志回调。
@@ -98,7 +100,7 @@ print(session.snapshot().duration_seconds)
 - [能力与平台边界](docs/capability-matrix.md)：已支持与未支持能力、平台与格式范围速查
 - [Wwise Vorbis WAV 规范与独立复现](docs/wav-reproduction/README.md)：`wwise-vorbis-v1` 量化与封装定义、无 Python 复现步骤与缓存约定
 - [构建与开发指南](docs/building.md)：三平台编译前提、submodule/sdist 差异、wheel 打包与本地测试验证
-- [上游绑定与维护说明](docs/developer-upstream-binding.md)：架构分层、vendored 上游映射与维护入口
+- [上游绑定与维护说明](docs/developer-upstream-binding.md) 介绍公共 Native 模块、Standard 与 Lite 构建、上游修订和维护入口。
 
 ## 许可证
 

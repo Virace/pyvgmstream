@@ -1,0 +1,28 @@
+{
+  "name": "vgmstream-lite",
+  "version": "0.1.0",
+  "description": "Local Wwise Vorbis, Wwise PCM16 and Ogg Vorbis decoding with native WAV export",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Virace/pyvgmstream.git",
+    "directory": "web"
+  },
+  "type": "module",
+  "license": "SEE LICENSE IN THIRD_PARTY_NOTICES.md",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    },
+    "./vgmstream-lite.wasm": "./vgmstream-lite.wasm"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "vgmstream-lite.mjs",
+    "vgmstream-lite.wasm",
+    "LICENSES",
+    "THIRD_PARTY_NOTICES.md"
+  ]
+}

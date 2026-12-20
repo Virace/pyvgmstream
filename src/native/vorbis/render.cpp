@@ -31,7 +31,8 @@ static void render(const char* path, const char* output, int bits) {
     Stream s(libvgmstream_create(input.get(), 0, &cfg), libvgmstream_free);
     if (!s) throw std::runtime_error("cannot decode input");
     const auto& f = *s->format;
-    if (f.sample_format != LIBVGMSTREAM_SFMT_FLOAT || f.sample_size != 4 ||
+    if ((f.channels != 1 && f.channels != 2) || f.play_samples <= 0 ||
+        f.sample_format != LIBVGMSTREAM_SFMT_FLOAT || f.sample_size != 4 ||
         std::strcmp(f.codec_name, "Custom Vorbis") != 0 ||
         std::strcmp(f.meta_name, "Audiokinetic Wwise RIFF header") != 0)
         throw std::runtime_error("expected a Wwise Vorbis WEM");

@@ -51,6 +51,12 @@ endif()
 add_library(vorbisfile STATIC "${VORBIS}/lib/vorbisfile.c")
 target_include_directories(vorbisfile PRIVATE "${VORBIS}/lib")
 target_link_libraries(vorbisfile PUBLIC vorbis)
+target_include_directories(vorbisfile PUBLIC
+    "${OGG}/include" "${VORBIS}/include" "${CMAKE_CURRENT_BINARY_DIR}")
+
+if(PYVGMSTREAM_XIPH_ONLY)
+    return()
+endif()
 
 # 复用上游 src 目标和 CLI 源文件，跳过顶层平台依赖发现。
 set(USE_VORBIS ON)

@@ -1,8 +1,19 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "component": "vgmstream",
   "repository": "https://github.com/vgmstream/vgmstream",
-  "pinned_commit": "5d01f5717c1489101918258fbed97659a390c356",
+  "pinned_commit": "cd98dc3337de202a7bf641a3e6e718546f1ecb99",
+  "source_sha256": "d1bcf24af05da5d8d82e3d921a5c4cfc7c64293d18aeec22a0f2c88b28496e01",
+  "source_paths": [
+    "COPYING",
+    "version.h",
+    "cmake/vgmstream.cmake",
+    "src",
+    "cli",
+    "ext_includes",
+    "ext_libs/Getopt",
+    "ext_libs/licenses"
+  ],
   "license_file": "vendor/vgmstream/COPYING",
   "public_api_headers": [
     "libvgmstream.h",

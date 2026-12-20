@@ -1,9 +1,9 @@
-name: build-and-publish
+name: Release Python · pyvgmstream
 
 on:
   push:
     tags:
-      - "v*"
+      - "v[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
 
 permissions:
@@ -14,37 +14,20 @@ env:
 
 jobs:
   prepare_release:
-    name: prepare_release
-    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event.created
+    runs-on: ubuntu-24.04
     outputs:
-      should_publish: ${{ steps.release_mode.outputs.should_publish }}
-      tag_name: ${{ steps.release_mode.outputs.tag_name }}
-
+      tag: ${{ steps.release.outputs.tag }}
+      previous: ${{ steps.release.outputs.previous }}
     steps:
-      - name: 检出仓库
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: 判断发布模式
-        id: release_mode
-        shell: bash
-        run: |
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            echo "should_publish=false" >> "$GITHUB_OUTPUT"
-            echo "tag_name=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "should_publish=true" >> "$GITHUB_OUTPUT"
-          echo "tag_name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-
-      - name: 校验 tag 来自 main
-        if: steps.release_mode.outputs.should_publish == 'true'
-        shell: bash
-        run: |
-          git fetch origin main --depth=1
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: 核对 Python 版本和 main 归属
+        id: release
+        run: python3 .github/scripts/prepare_release.py python >> "$GITHUB_OUTPUT"
 
   build_wheels:
     name: build_wheels_${{ matrix.name }}
@@ -126,11 +109,36 @@ jobs:
           CIBW_TEST_COMMAND: 'python -I "{project}/scripts/check_wheel.py"'
         run: python -m cibuildwheel --output-dir dist
 
+      - name: 获取上一版 Linux wheel
+        if: matrix.name == 'linux-x86_64'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ needs.prepare_release.outputs.previous }}
+        run: bash .github/scripts/download_baseline.sh python
+
+      - name: 对比已安装的 CPython 3.15 wheel 性能
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          python -m venv "$RUNNER_TEMP/previous"
+          python -m venv "$RUNNER_TEMP/candidate"
+          "$RUNNER_TEMP/previous/bin/python" -m pip install --no-index --no-deps "$RUNNER_TEMP"/baseline/*.whl
+          "$RUNNER_TEMP/candidate/bin/python" -m pip install --no-index --no-deps dist/*-cp315-cp315-*.whl
+          python benchmarks/run.py python "$RUNNER_TEMP/candidate/bin/python" \
+            --baseline "$RUNNER_TEMP/previous/bin/python" --output "$RUNNER_TEMP/python.json"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && matrix.name == 'linux-x86_64' && hashFiles('dist/*.whl') != '' }}
+        with:
+          name: benchmark-python
+          path: ${{ runner.temp }}/python.json
+          if-no-files-found: warn
+
       - name: 上传 wheel 构建产物
         uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.name }}
           path: dist/*.whl
+          if-no-files-found: error
 
   build_sdist:
     name: build_sdist
@@ -168,6 +176,7 @@ jobs:
         with:
           name: sdist
           path: dist/*.tar.gz
+          if-no-files-found: error
 
   create_release:
     name: create_release
@@ -176,26 +185,29 @@ jobs:
       - prepare_release
       - build_wheels
       - build_sdist
-    if: needs.prepare_release.outputs.should_publish == 'true'
+    if: github.event_name == 'push' && needs.prepare_release.outputs.tag != ''
     permissions:
       contents: write
 
     steps:
-      - name: 下载所有发布产物
+      - name: 下载 Python 发布产物
         uses: actions/download-artifact@v8
         with:
           path: dist
-          pattern: "*"
+          pattern: "{wheels-*,sdist}"
           merge-multiple: true
 
-      - name: 创建 GitHub Release
+      - name: 创建 Python GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "${{ needs.prepare_release.outputs.tag_name }}"
-          dist/*
-          --repo "${{ github.repository }}"
-          --generate-notes
+          PREVIOUS_TAG: ${{ needs.prepare_release.outputs.previous }}
+        run: |
+          notes=(--generate-notes)
+          if [[ -n "$PREVIOUS_TAG" ]]; then
+            notes+=(--notes-start-tag "$PREVIOUS_TAG")
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz \
+            --repo "$GITHUB_REPOSITORY" --verify-tag "${notes[@]}"
 
   publish_pypi:
     name: publish_pypi
@@ -203,7 +215,7 @@ jobs:
     needs:
       - prepare_release
       - create_release
-    if: needs.prepare_release.outputs.should_publish == 'true'
+    if: github.event_name == 'push' && needs.prepare_release.outputs.tag != ''
     permissions:
       contents: read
       id-token: write
@@ -212,18 +224,14 @@ jobs:
       url: https://pypi.org/p/pyvgmstream
 
     steps:
-      - name: 下载所有发布产物
+      - name: 下载 Python 发布产物
         uses: actions/download-artifact@v8
         with:
           path: dist
-          pattern: "*"
+          pattern: "{wheels-*,sdist}"
           merge-multiple: true
 
       - name: 发布到 PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist
-
-      # 注意：
-      # 这个 job 假定仓库和 PyPI 之间已经配置好 Trusted Publishing。
-      # 在 PyPI 侧没有完成发布者绑定之前，tag 触发到这里也不会真正完成发布。

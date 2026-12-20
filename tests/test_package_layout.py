@@ -110,9 +110,10 @@ def test_readme_clarifies_wav_only_scope_and_build_flow() -> None:
     assert "git submodule update --init --recursive" in building_text
 
 
-def test_native_module_centralizes_upstream_bridge_helpers() -> None:
+def test_native_core_centralizes_upstream_bridge_helpers() -> None:
+    """独立构建与绑定共用解码策略，修订由构建核对的 gitlink 决定。"""
     repo_root = Path(__file__).resolve().parents[1]
-    native_text = repo_root.joinpath("src", "native", "module.cpp").read_text(encoding="utf-8")
+    native_text = repo_root.joinpath("src/native/core/decoder.cpp").read_text(encoding="utf-8")
 
     assert "struct DecodePolicy" in native_text
     assert "build_default_decode_policy" in native_text
@@ -121,12 +122,18 @@ def test_native_module_centralizes_upstream_bridge_helpers() -> None:
     assert "snapshot_format" in native_text
     assert "snapshot_decoder" in native_text
     assert "resolve_subsong_index" in native_text
-    assert "vendor/vgmstream @ 5d01f5717c1489101918258fbed97659a390c356" in native_text
+    from pyvgmstream import _native
+
+    gitlink = subprocess.check_output(
+        ["git", "rev-parse", ":vendor/vgmstream"], cwd=repo_root, text=True
+    ).strip()
+    assert _native.UPSTREAM_COMMIT == gitlink
 
 
 def test_native_default_decode_policy_does_not_force_ignore_loop() -> None:
+    """省略循环设置时，公共解码层保留上游策略。"""
     repo_root = Path(__file__).resolve().parents[1]
-    native_text = repo_root.joinpath("src", "native", "module.cpp").read_text(encoding="utf-8")
+    native_text = repo_root.joinpath("src/native/core/decoder.cpp").read_text(encoding="utf-8")
     match = re.search(
         r"DecodePolicy build_default_decode_policy\(\)\s*\{.*?return DecodePolicy\{\s*(true|false)\s*,",
         native_text,

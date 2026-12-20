@@ -61,4 +61,4 @@ if getattr(_native, "WWISE_VORBIS_WAV_RULE", None) != WWISE_VORBIS_WAV_RULE:
         "Rebuild or reinstall pyvgmstream."
     )
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"

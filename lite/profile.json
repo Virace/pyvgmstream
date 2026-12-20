@@ -1,0 +1,13 @@
+{
+  "init_vgmstream_functions": ["init_vgmstream_ogg_vorbis", "init_vgmstream_wwise"],
+  "coding_info_list": ["coding_PCM16LE", "coding_PCM16BE", "coding_OGG_VORBIS", "coding_VORBIS_custom"],
+  "layout_info_list": ["layout_none", "layout_interleave"],
+  "meta_info_list": ["meta_WWISE_RIFF", "meta_OGG_VORBIS"],
+  "wwise_codebooks": {
+    "WWV_HEADER_TRIAD": null,
+    "WWV_FULL_SETUP": null,
+    "WWV_INLINE_CODEBOOKS": null,
+    "WWV_EXTERNAL_CODEBOOKS": "vcb_list_standard",
+    "WWV_AOTUV603_CODEBOOKS": "vcb_list_aotuv603"
+  }
+}

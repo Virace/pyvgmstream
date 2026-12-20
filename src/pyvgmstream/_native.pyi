@@ -1,8 +1,12 @@
 from __future__ import annotations
 
-from typing import Callable, TypedDict
+from typing import BinaryIO, Callable, TypedDict
+
+from .stream import StreamHandle
 
 WWISE_VORBIS_WAV_RULE: str
+UPSTREAM_COMMIT: str
+NATIVE_VERSION: str
 
 
 class ProbeResult(TypedDict):
@@ -32,6 +36,7 @@ class ProbeResult(TypedDict):
 
 def backend_name() -> str: ...
 def vgmstream_version() -> int: ...
+def write_wav(output: BinaryIO, stream: StreamHandle, chunk_frames: int) -> int: ...
 def set_log_callback(level: int, callback: Callable[[int, str], None] | None = None) -> None: ...
 def disable_log_callback() -> None: ...
 def _emit_test_log_for_tests(level: int, message: str) -> None: ...

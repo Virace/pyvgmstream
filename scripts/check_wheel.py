@@ -1,15 +1,27 @@
-"""核对已安装的 wheel，确保原生扩展不再从系统或包目录加载 Xiph 动态库。"""
+"""核对已安装扩展的上游修订、静态依赖与完整 WAV 输出。"""
 
 from __future__ import annotations
 
 from hashlib import sha256
 from importlib.metadata import distribution
+import json
 from pathlib import Path
 import subprocess
 import sys
 
 import pyvgmstream
 from pyvgmstream import _native
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def check_upstream() -> None:
+    """用构建源码的锁文件识别版本号相同、内嵌上游不同的旧扩展。"""
+    manifest = ROOT / "vendor" / "manifest" / "vgmstream.lock.json"
+    expected = json.loads(manifest.read_bytes())["pinned_commit"]
+    actual = getattr(_native, "UPSTREAM_COMMIT", None)
+    if actual != expected:
+        raise RuntimeError(f"vgmstream revision mismatch: expected {expected}, got {actual}")
 
 
 def check_linkage() -> None:
@@ -41,7 +53,7 @@ def check_linkage() -> None:
 
 def check_wav_output() -> None:
     """用自制双音样本核对完整文件，覆盖削波、舍入中点和奇数长度补齐。"""
-    sample = Path(__file__).resolve().parents[1] / "docs" / "wav-reproduction" / "tone.wem"
+    sample = ROOT / "docs" / "wav-reproduction" / "tone.wem"
     data = sample.read_bytes()
     if sha256(data).hexdigest() != "c94c8656dec2cfbd18a3d3167145fe40f2db4d5a4e414e750241d0b3b058f157":
         raise RuntimeError("unexpected WEM reference input")
@@ -64,6 +76,7 @@ def check_wav_output() -> None:
 
 
 if __name__ == "__main__":
+    check_upstream()
     check_linkage()
     if pyvgmstream.__version__ != distribution("pyvgmstream").version:
         raise RuntimeError("package version differs from installed metadata")
@@ -72,4 +85,5 @@ if __name__ == "__main__":
     if pyvgmstream.WWISE_VORBIS_WAV_RULE != "wwise-vorbis-v1":
         raise RuntimeError("unexpected Wwise Vorbis output rule")
     check_wav_output()
-    print(_native.__file__, pyvgmstream.__version__, pyvgmstream.WWISE_VORBIS_WAV_RULE)
+    print(_native.__file__, pyvgmstream.__version__, _native.NATIVE_VERSION,
+          _native.UPSTREAM_COMMIT, pyvgmstream.WWISE_VORBIS_WAV_RULE)

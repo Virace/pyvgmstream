@@ -123,16 +123,16 @@ inline void convert(uint8_t* dst, const float* src, size_t n, int bits) {
 }
 
 inline bytes header(int rate, int channels, int64_t frames, int bits) {
-    if (rate <= 0 || (channels != 1 && channels != 2) || frames <= 0 ||
+    if (rate <= 0 || channels <= 0 || channels > UINT16_MAX / 4 || frames < 0 ||
         (bits && bits != 16 && bits != 24 && bits != 32))
         throw std::runtime_error("invalid format");
     const int width = channels * (bits ? bits/8 : 4);
     if (frames > UINT32_MAX / width || uint64_t(rate) * width > UINT32_MAX)
-        throw std::runtime_error("size overflow");
+        throw std::overflow_error("WAV exceeds RIFF size limit");
     const uint32_t size = uint32_t(frames * width);
     bytes h(bits ? 44 : 56);
     const uint64_t total = uint64_t(size) + (size & 1) + h.size() - 8;
-    if (total > UINT32_MAX) throw std::runtime_error("RIFF overflow");
+    if (total > UINT32_MAX) throw std::overflow_error("WAV exceeds RIFF size limit");
     std::memcpy(h.data(), "RIFF....WAVEfmt ", 16);
     put32(&h[4], uint32_t(total));
     put32(&h[16], 16);
