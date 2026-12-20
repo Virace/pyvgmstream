@@ -15,9 +15,11 @@
 
 | 解压后的目录名 | 源码 | 校验值 |
 | --- | --- | --- |
-| `vgmstream` | [vgmstream 快照](https://github.com/vgmstream/vgmstream/archive/5d01f5717c1489101918258fbed97659a390c356.tar.gz) | Git 提交 `5d01f5717c1489101918258fbed97659a390c356` |
+| `vgmstream` | [vgmstream 快照](https://github.com/vgmstream/vgmstream/archive/cd98dc3337de202a7bf641a3e6e718546f1ecb99.tar.gz) | Git 提交 `cd98dc3337de202a7bf641a3e6e718546f1ecb99` |
 | `libogg-1.3.5` | [Xiph libogg](https://downloads.xiph.org/releases/ogg/libogg-1.3.5.tar.xz) | tar.xz SHA-256 `c4d91be36fc8e54deae7575241e03f4211eb102afb3fc0775fbbc1b740016705` |
 | `libvorbis-1.3.7` | [Xiph libvorbis](https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.xz) | tar.xz SHA-256 `b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b` |
+
+复现 `pyvgmstream` 发布版 [v0.2.0](https://github.com/Virace/pyvgmstream/tree/v0.2.0/src/native/vorbis) 时，使用该标签的三个复现文件与 [vgmstream 5d01f571](https://github.com/vgmstream/vgmstream/archive/5d01f5717c1489101918258fbed97659a390c356.tar.gz)（`5d01f5717c1489101918258fbed97659a390c356`）。两份 Xiph 归档、`wwise-vorbis-v1` 和下文四个完整 WAV 摘要相同。
 
 需要 CMake `>=3.20` 与 C / C++17 工具链。在放置 `CMakeLists.txt` 的干净构建目录中执行（若三份源码位于其他目录，在配置命令末尾追加 `-DSOURCES:PATH=<三份源码共同父目录的绝对路径>`）：
 

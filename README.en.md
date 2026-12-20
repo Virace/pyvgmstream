@@ -6,6 +6,8 @@
 
 `pyvgmstream` is a native Python binding and thin wrapper over the public `libvgmstream` C API, focused on probing, streaming decode, WAV export, and batch transcoding of `.wem` audio, with an optional local playback session layer. Mono and stereo Wwise Vorbis inputs support byte-reproducible WAV output under the [`wwise-vorbis-v1`](docs/wav-reproduction/README.md) specification.
 
+The [`vgmstream-lite`](web/README.md) package in this repository builds the same decoder for JS/WASM. It reads local Wwise Vorbis, Wwise PCM16 and ordinary Ogg Vorbis audio in a browser, with separate streaming and WAV export APIs.
+
 ## Key Features
 
 - **Metadata & Streaming Decode**: Supports both file paths and in-memory buffers, reading interleaved `Float32` / `PCM16` / `PCM24` / `PCM32` frames with `seek`, `reset`, and upstream log callbacks.
@@ -100,7 +102,7 @@ The internal docs below are maintained in Chinese:
 - [Capability & Platform Matrix](docs/capability-matrix.md): Supported/unsupported features, platform targets, and format scope
 - [Wwise Vorbis WAV Specification & Reproduction](docs/wav-reproduction/README.md): `wwise-vorbis-v1` quantization/RIFF rules, Python-free reproduction, and cache keys
 - [Build & Development Guide](docs/building.md): Build prerequisites, submodule/sdist layout, wheel packaging, and local verification
-- [Upstream Binding & Maintainer Guide](docs/developer-upstream-binding.md): Architecture layers, vendored upstream mapping, and maintenance entrypoints
+- The [Upstream Binding & Maintainer Guide](docs/developer-upstream-binding.md) covers the shared native module, Standard and Lite builds, upstream revisions, and maintenance.
 
 ## License
 

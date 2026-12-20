@@ -29,6 +29,22 @@
 | 格式覆盖 | `.wem` 主路径 | `已支持` | 全部公开 API | 正式支持与持续验证的主要目标格式 |
 | 格式覆盖 | 其他 `vgmstream` 支持格式 | `部分支持` | 全部公开 API | 沿同一公开路径可自然打开，但不做单独格式适配或兼容承诺 |
 
+## Web Lite
+
+[`vgmstream-lite`](../web/README.md) 接收本地原件，使用默认子流并忽略循环。试听通过 `openStream` 独立读取。正式导出使用 `saveWav` 分块写入文件句柄，或由 `decodeWav` 返回完整 Blob。
+
+下表为 Windows x64 Chromium 159 的实际保存范围。对照 V4 `a651078`、`pyvgmstream` 发布版 `v0.2.0` 的原写盘入口，逐份固定输入字节和文件名提示。PCM16、PCM24、PCM32、Float32 与 `auto` 五种选择均在关闭浏览器文件后回读比较，包含头、采样、尾帧和对齐字节。
+
+| 输入 | 回读覆盖 | `auto` 实际格式 | 可交付范围 |
+| --- | --- | --- | --- |
+| Wwise Vorbis，单声道与立体声 | 400 份完整 aoTuV 603 输入和 1 份 v34 三头包，含循环与奇数帧 | Float32 | `wwise-vorbis-v1` |
+| Wwise Vorbis，六声道 | 1 份完整 aoTuV 603 输入 | Float32 | 实测文件一致，`wavRule` 为 `null` |
+| Wwise PCM16 | 19 份单声道、2 份立体声，小端 | PCM16 | 沿用上游转换，`wavRule` 为 `null` |
+| 普通 Ogg Vorbis | 2 份单声道、5 份立体声 | Float32 | 沿用上游转换，`wavRule` 为 `null` |
+| Wwise Vorbis 预加载片段 | 2 份单声道、3 份立体声 | Float32 | 仅对应实际可解码部分，`partialRiff` 为 `true` |
+
+另以 4 份保留原有 Vorbis 码本内容、仅替换索引的构造样本验证 standard 外部码本分支。其 20 份成品与 V4 一致。完整 setup、精简内联码本和大端 PCM16 尚未用实际成品对照。其他上游解码器不在 Lite 清单内。浏览器需要支持 WebAssembly 异常处理，按块保存还需可写的文件句柄。
+
 ## 平台与验证边界
 
 - **Python 版本**：支持 Python `>=3.10`；发布 workflow 覆盖 CPython `3.10`–`3.15`。

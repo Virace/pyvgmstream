@@ -1,7 +1,5 @@
 # 原生解码层
 
-`module.cpp` 经由 `libvgmstream.h` 与 `libvgmstream_streamfile.h` 打开文件和内存输入。上游负责识别、解码和循环。绑定负责数据生命周期、格式投影和 Python 接口。
+[core/decoder.hpp](core/decoder.hpp) 提供 C++17 的 `vgm::Decoder`。路径与内存输入共用上游公共 API、格式快照、读帧、定位与重置。单双声道 Wwise Vorbis 从 Float32 按 [wav.hpp](vorbis/wav.hpp) 转换，其余输入由上游转换。[core/writer.hpp](core/writer.hpp) 提供分块 WAV 写入和按偏移回填文件头的接口。
 
-单声道和立体声 Wwise Vorbis 取 Float32，再用 [wav.hpp](vorbis/wav.hpp) 转换到调用方请求的格式。其他输入交由上游转换。`OutputFormat::wav_rule()` 与实际转换共用打开时的判定，返回规则标识或空指针，后者在 Python 中为 `None`。
-
-扩展和无 Python 的独立程序使用[同一份构建配置](vorbis/CMakeLists.txt)。变更上游版本、浮点选项或格式识别字段后，按 [WAV 规范](../../docs/wav-reproduction/README.md) 校验数据和完整文件摘要。规则版本的维护与验证见[上游绑定说明](../../docs/developer-upstream-binding.md#53-维护-wav-规则)。
+Standard 与 Lite 都链接 `pyvgmstream::native`。[module.cpp](module.cpp) 适配 Python 对象和日志，[Web 绑定](../../web/binding.cpp) 适配 JS 会话和异步写入。独立程序的用法见[构建指南](../../docs/building.md#独立构建-native)。改动解码策略或浮点选项后，按 [WAV 规范](../../docs/wav-reproduction/README.md) 复核完整文件。
