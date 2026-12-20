@@ -1,0 +1,169 @@
+name: Release Web · vgmstream-lite
+
+on:
+  push:
+    tags:
+      - "web-v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24.22.2"
+
+jobs:
+  build_web:
+    if: github.event_name == 'workflow_dispatch' || github.event.created
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      previous: ${{ steps.release.outputs.previous }}
+      npm: ${{ steps.release.outputs.npm }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: 核对 Web 版本、main 归属和 npm 首发状态
+        id: release
+        run: python3 .github/scripts/prepare_release.py web >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.15"
+
+      - name: 安装 Lite 生成依赖
+        run: python -m pip install -r lite/requirements.txt
+
+      - name: 取固定版本的官方 emsdk
+        uses: actions/checkout@v6
+        with:
+          repository: emscripten-core/emsdk
+          ref: 8a318c8b9a41a21936328f0fdff3498d46b7b518
+          path: .temp/emsdk
+          persist-credentials: false
+
+      - name: 编译并安装 Web Lite
+        env:
+          EMSDK_VERSION: "7.0.5"
+        run: |
+          host_python="$(command -v python)"
+          .temp/emsdk/emsdk install "$EMSDK_VERSION"
+          .temp/emsdk/emsdk activate "$EMSDK_VERSION"
+          source .temp/emsdk/emsdk_env.sh
+          emcmake cmake -S web -B .temp/web -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE="$host_python"
+          cmake --build .temp/web --parallel 4
+          cmake --install .temp/web --prefix "$RUNNER_TEMP/package"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - name: 打包并在独立目录核验实际 npm 制品
+        run: |
+          mkdir -p dist "$RUNNER_TEMP/consumer"
+          npm pack "$RUNNER_TEMP/package" --ignore-scripts --pack-destination dist
+          npm install --prefix "$RUNNER_TEMP/consumer" --no-save --no-package-lock \
+            --ignore-scripts --no-audit --no-fund --offline dist/*.tgz
+          cp web/check_package.mjs "$RUNNER_TEMP/consumer/"
+          node "$RUNNER_TEMP/consumer/check_package.mjs"
+          (cd dist && sha256sum *.tgz > SHA256SUMS)
+
+      - name: 获取上一版 Web 制品
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ steps.release.outputs.previous }}
+        run: bash .github/scripts/download_baseline.sh web
+
+      - name: 对比安装后的 Lite 跳播和导出性能
+        run: |
+          args=()
+          if [[ -d "$RUNNER_TEMP/baseline" ]]; then
+            mkdir -p "$RUNNER_TEMP/previous"
+            npm install --prefix "$RUNNER_TEMP/previous" --no-save --no-package-lock \
+              --ignore-scripts --no-audit --no-fund --offline "$RUNNER_TEMP"/baseline/*.tgz
+            args=(--baseline "$RUNNER_TEMP/previous/node_modules/vgmstream-lite")
+          fi
+          python benchmarks/run.py web "$RUNNER_TEMP/consumer/node_modules/vgmstream-lite" \
+            "${args[@]}" --output "$RUNNER_TEMP/web.json"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('dist/*.tgz') != '' }}
+        with:
+          name: benchmark-web
+          path: ${{ runner.temp }}/web.json
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vgmstream-lite
+          path: |
+            dist/*.tgz
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  create_release:
+    needs: build_web
+    if: github.event_name == 'push' && needs.build_web.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: vgmstream-lite
+          path: dist
+
+      - name: 创建独立的 Web Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ needs.build_web.outputs.previous }}
+        run: |
+          cd dist
+          sha256sum --check SHA256SUMS
+          notes=(--notes "vgmstream-lite 的首个 Web 发行包。")
+          if [[ -n "$PREVIOUS_TAG" ]]; then
+            notes=(--generate-notes --notes-start-tag "$PREVIOUS_TAG")
+          fi
+          gh release create "$GITHUB_REF_NAME" ./*.tgz SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "vgmstream-lite ${GITHUB_REF_NAME#web-v}" "${notes[@]}"
+
+      - name: 提示维护者暂存首版
+        if: needs.build_web.outputs.npm == 'bootstrap'
+        run: |
+          echo "::notice::npm 首版待维护者暂存和批准，本次仅已创建 GitHub Release。"
+          echo '下载本次 Release 的 tgz，核对 SHA256SUMS，按 docs/building.md 的首发步骤完成 npm 暂存与批准。' >> "$GITHUB_STEP_SUMMARY"
+
+  publish_npm:
+    needs: [build_web, create_release]
+    if: github.event_name == 'push' && needs.build_web.outputs.npm == 'oidc'
+    runs-on: ubuntu-24.04
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/vgmstream-lite
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: vgmstream-lite
+          path: dist
+
+      - name: 通过 npm Trusted Publishing 发布已核验的归档
+        working-directory: dist
+        run: |
+          sha256sum --check SHA256SUMS
+          npm publish "./vgmstream-lite-${GITHUB_REF_NAME#web-v}.tgz" \
+            --ignore-scripts --access public --registry=https://registry.npmjs.org
