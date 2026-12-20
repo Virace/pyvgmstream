@@ -69,7 +69,7 @@ jobs:
           mkdir -p dist "$RUNNER_TEMP/consumer"
           npm pack "$RUNNER_TEMP/package" --ignore-scripts --pack-destination dist
           npm install --prefix "$RUNNER_TEMP/consumer" --no-save --no-package-lock \
-            --ignore-scripts --no-audit --no-fund --offline dist/*.tgz
+            --ignore-scripts --no-audit --no-fund --offline "$GITHUB_WORKSPACE"/dist/*.tgz
           cp web/check_package.mjs "$RUNNER_TEMP/consumer/"
           node "$RUNNER_TEMP/consumer/check_package.mjs"
           (cd dist && sha256sum *.tgz > SHA256SUMS)
