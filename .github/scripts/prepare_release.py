@@ -7,28 +7,27 @@ from pathlib import Path
 import re
 import subprocess
 import tomllib
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 REPOSITORY = "git+https://github.com/Virace/pyvgmstream.git"
 
 
-def _npm_mode(version: str, previous: str) -> str:
-    """新包交给维护者首次暂存。已有发布记录时不能把 registry 故障当成首发。"""
+def _check_npm(version: str) -> None:
+    """只向已核对仓库归属的 npm 包发布新版本。"""
     try:
         with urlopen("https://registry.npmjs.org/vgmstream-lite", timeout=20) as response:
             package = json.load(response)
     except HTTPError as exc:
-        if exc.code == 404 and not previous:
-            return "bootstrap"
         raise SystemExit(f"Cannot verify vgmstream-lite on npm (HTTP {exc.code})") from exc
+    except (URLError, TimeoutError) as exc:
+        raise SystemExit(f"Cannot reach the npm registry: {exc}") from exc
 
     if package.get("name") != "vgmstream-lite" or package.get("repository", {}).get("url") != REPOSITORY:
         raise SystemExit("Check the npm package name and repository before publishing")
     if version in package["versions"]:
         raise SystemExit(f"vgmstream-lite@{version} already exists on npm")
-    return "oidc"
 
 
 def main() -> None:
@@ -70,7 +69,7 @@ def main() -> None:
     same_product = re.compile(prefix + VERSION)
     previous = next((t for t in tags.splitlines() if t != tag and same_product.fullmatch(t)), "")
     if product == "web":
-        print(f"npm={_npm_mode(version, previous)}")
+        _check_npm(version)
     print(f"tag={tag}")
     print(f"previous={previous}")
 

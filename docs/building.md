@@ -114,7 +114,7 @@ cmake --install .temp/web --prefix .temp/web/package
 npm pack ./.temp/web/package --ignore-scripts
 ```
 
-在消费项目中用 `npm install ./vgmstream-lite-0.1.0.tgz` 安装，按实际版本替换文件名。使用 `--prefix` 时传入归档的绝对路径，避免 npm 把 `dist/文件名` 解析为 GitHub 仓库。[Web 包说明](../web/README.md) 列出 WASM 资源定位、原件读取、试听与按块保存用法。验收时先对照同版 Native Lite，再从浏览器的实际保存目标回读完整文件。样本与验证边界见[能力矩阵](capability-matrix.md#web-lite)。
+在消费项目中用 `npm install ./vgmstream-lite-0.1.1.tgz` 安装，按实际版本替换文件名。使用 `--prefix` 时传入归档的绝对路径，避免 npm 把 `dist/文件名` 解析为 GitHub 仓库。[Web 包说明](../web/README.md) 列出 WASM 资源定位、原件读取、试听与按块保存用法。验收时先对照同版 Native Lite，再从浏览器的实际保存目标回读完整文件。样本与验证边界见[能力矩阵](capability-matrix.md#web-lite)。
 
 ## 发版前性能对比
 
@@ -147,24 +147,9 @@ uv run --no-sync python benchmarks/run.py web .temp/web/package --baseline .temp
 - Python 发版时同步 `src/pyvgmstream/__init__.py` 的 `__version__`、顶层 CMake 的默认版本、`uv.lock` 和公开版本断言。保留 PyPI Trusted Publisher 绑定的 `release.yml` 文件名及 `pypi` 环境。
 - Web 只在安装后的目录执行 `npm pack`。工作流把得到的 tgz 安装到独立消费目录，再用 [check_package.mjs](../web/check_package.mjs) 从包入口加载 WASM，核对上游修订和四种完整 WAV。发布时复用该归档，源码目录 `web/` 不含编译产物。
 
-### npm 首发
+### 通过 GitHub Actions 发布 npm 包
 
-首次推送 Web 标签时，如果 npm 公开 registry 对该包返回 404 且没有更早的 Web 标签，工作流创建 GitHub Release 并提示维护者完成首发。此时 npm 上尚无可安装的版本。已有 Web 标签时遇到 404、其他请求错误、同名包的仓库不符或版本已存在，工作流会中止。
-
-1. 从该 Web Release 下载 tgz 和 `SHA256SUMS`，在同一目录核对摘要。确认 npm 登录身份和包名，准备好维护者的双因素认证。下面以 0.1.0 为例，实际操作时使用该次标签对应的文件。
-
-   ```powershell
-   Get-FileHash -Algorithm SHA256 -LiteralPath .\vgmstream-lite-0.1.0.tgz
-   Get-Content -LiteralPath .\SHA256SUMS
-   npm whoami --registry=https://registry.npmjs.org
-   npm stage publish ./vgmstream-lite-0.1.0.tgz --access public --ignore-scripts --registry=https://registry.npmjs.org
-   ```
-
-2. 在 npmjs.com 上核对待审的包名、版本与内容，由维护者批准该版本。用 `npm view vgmstream-lite@0.1.0 version dist.integrity --registry=https://registry.npmjs.org` 确认结果。首版不需要重复推送标签。参见 [npm 创建新包](https://github.blog/changelog/2026-10-02-npm-staged-publishing-now-supports-creating-new-packages/) 和 [暂存与批准](https://docs.npmjs.com/cli/v11/commands/npm-stage/)。
-
-### npm 后续自动发布
-
-在第一次自动发布前，为 GitHub 仓库准备 `npm` 环境，建议仅允许 `web-v*` 标签部署。在 npmjs.com 的 `vgmstream-lite` 包设置中添加 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)，选择 GitHub Actions。
+`vgmstream-lite` 只通过 `release-web.yml` 发布。先手动运行工作流检查构建、安装和性能。手动运行不会取得发布权限，也不能验证 npm 的 OIDC 授权。正式发布前，核对 GitHub 的 `npm` 环境仅允许 `web-v*` 标签部署，并核对 npm 包设置中的 [Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)。
 
 | npm 设置项 | 值 |
 | --- | --- |
@@ -174,4 +159,8 @@ uv run --no-sync python benchmarks/run.py web .temp/web/package --baseline .temp
 | Environment name | `npm` |
 | Allowed actions | 勾选直接发布 `npm publish`，无需管理 dist-tags |
 
-新绑定须在 [48 小时内成功发布一次](https://github.blog/changelog/2026-10-02-unvalidated-npm-trusted-publishing-configurations-now-expire/)，过期需重新创建。安排好下一版再绑定。只有 `publish_npm` 使用 GitHub 托管运行器的 OIDC 发布权限，无需设置 `NPM_TOKEN`。如果 GitHub Release 已生成而 registry 发布失败，先核对对应版本是否已经存在。未发布时修复配置后只重跑失败的发布作业，避免重建同一标签的 Release。
+新绑定须在 [48 小时内成功发布一次](https://github.blog/changelog/2026-10-02-unvalidated-npm-trusted-publishing-configurations-now-expire/)，过期需重新创建。只有 `publish_npm` 使用 GitHub 托管运行器的 OIDC 发布权限，无需设置 `NPM_TOKEN`。
+
+推送新标签后，工作流核对 npm 上的包名、仓库和目标版本。查询失败（含 404）、仓库不符或版本已存在都会中止。构建和性能检查通过后，`publish_npm` 校验归档摘要并发布至 npm。该作业成功后，`create_release` 才会将同一份归档和 `SHA256SUMS` 发布到 GitHub。
+
+发布异常时停止，核对 Actions 作业、npm 版本和归档摘要后再决定恢复步骤。不要从本机补发。若 npm 已发布且只有 GitHub Release 创建失败，确认 Release 尚未创建后只重跑 `create_release`。

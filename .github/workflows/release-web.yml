@@ -19,7 +19,6 @@ jobs:
     outputs:
       tag: ${{ steps.release.outputs.tag }}
       previous: ${{ steps.release.outputs.previous }}
-      npm: ${{ steps.release.outputs.npm }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -27,7 +26,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: 核对 Web 版本、main 归属和 npm 首发状态
+      - name: 核对 Web 版本、main 归属和 npm 包信息
         id: release
         run: python3 .github/scripts/prepare_release.py web >> "$GITHUB_OUTPUT"
 
@@ -107,9 +106,40 @@ jobs:
             dist/SHA256SUMS
           if-no-files-found: error
 
-  create_release:
+  publish_npm:
     needs: build_web
-    if: github.event_name == 'push' && needs.build_web.outputs.tag != ''
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/vgmstream-lite
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: vgmstream-lite
+          path: dist
+
+      - name: 通过 npm Trusted Publishing 发布已核验的归档
+        working-directory: dist
+        env:
+          RELEASE_TAG: ${{ needs.build_web.outputs.tag }}
+        run: |
+          test "$RELEASE_TAG" = "$GITHUB_REF_NAME"
+          sha256sum --check SHA256SUMS
+          npm publish "./vgmstream-lite-${RELEASE_TAG#web-v}.tgz" \
+            --ignore-scripts --access public --registry=https://registry.npmjs.org
+
+  create_release:
+    needs: [build_web, publish_npm]
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -133,37 +163,3 @@ jobs:
           gh release create "$GITHUB_REF_NAME" ./*.tgz SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false \
             --title "vgmstream-lite ${GITHUB_REF_NAME#web-v}" "${notes[@]}"
-
-      - name: 提示维护者暂存首版
-        if: needs.build_web.outputs.npm == 'bootstrap'
-        run: |
-          echo "::notice::npm 首版待维护者暂存和批准，本次仅已创建 GitHub Release。"
-          echo '下载本次 Release 的 tgz，核对 SHA256SUMS，按 docs/building.md 的首发步骤完成 npm 暂存与批准。' >> "$GITHUB_STEP_SUMMARY"
-
-  publish_npm:
-    needs: [build_web, create_release]
-    if: github.event_name == 'push' && needs.build_web.outputs.npm == 'oidc'
-    runs-on: ubuntu-24.04
-    environment:
-      name: npm
-      url: https://www.npmjs.com/package/vgmstream-lite
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          package-manager-cache: false
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: vgmstream-lite
-          path: dist
-
-      - name: 通过 npm Trusted Publishing 发布已核验的归档
-        working-directory: dist
-        run: |
-          sha256sum --check SHA256SUMS
-          npm publish "./vgmstream-lite-${GITHUB_REF_NAME#web-v}.tgz" \
-            --ignore-scripts --access public --registry=https://registry.npmjs.org

@@ -31,7 +31,7 @@
 
 - `vendor/vgmstream @ cd98dc3337de202a7bf641a3e6e718546f1ecb99`
 
-- 公共实现 `1.0.0`，Python `0.2.1`，Web `0.1.0`。扩展的 `UPSTREAM_COMMIT`、`NATIVE_VERSION` 和 Web 实例的 `upstreamCommit`、`nativeVersion` 来自本次实际构建。缓存按生效规则和有效参数区分。
+- 公共实现 `1.0.0`，Python `0.2.1`，Web `0.1.1`。扩展的 `UPSTREAM_COMMIT`、`NATIVE_VERSION` 和 Web 实例的 `upstreamCommit`、`nativeVersion` 来自本次实际构建。缓存按生效规则和有效参数区分。
 
 `wwise-vorbis-v1` 的量化、封装与校验基线见 [WAV 规范与独立复现](wav-reproduction/README.md)，独立参考程序与 Python 扩展共用同一套 CMake 配方与量化函数。
 
