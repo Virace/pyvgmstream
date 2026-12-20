@@ -1,6 +1,6 @@
 {
   "name": "vgmstream-lite",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local Wwise Vorbis, Wwise PCM16 and Ogg Vorbis decoding with native WAV export",
   "repository": {
     "type": "git",
