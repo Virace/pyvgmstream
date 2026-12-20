@@ -114,7 +114,7 @@ cmake --install .temp/web --prefix .temp/web/package
 npm pack ./.temp/web/package --ignore-scripts
 ```
 
-在消费项目中用 `npm install <本地tgz路径>` 安装。[Web 包说明](../web/README.md) 列出 WASM 资源定位、原件读取、试听与按块保存用法。验收时先对照同版 Native Lite，再从浏览器的实际保存目标回读完整文件。样本与验证边界见[能力矩阵](capability-matrix.md#web-lite)。
+在消费项目中用 `npm install ./vgmstream-lite-0.1.0.tgz` 安装，按实际版本替换文件名。使用 `--prefix` 时传入归档的绝对路径，避免 npm 把 `dist/文件名` 解析为 GitHub 仓库。[Web 包说明](../web/README.md) 列出 WASM 资源定位、原件读取、试听与按块保存用法。验收时先对照同版 Native Lite，再从浏览器的实际保存目标回读完整文件。样本与验证边界见[能力矩阵](capability-matrix.md#web-lite)。
 
 ## 发版前性能对比
 
