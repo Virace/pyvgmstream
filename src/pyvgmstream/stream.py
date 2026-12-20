@@ -28,6 +28,12 @@ class StreamHandle:
         return self._native_handle.sample_size
 
     @property
+    def wav_rule(self) -> str | None:
+        """返回当前流采用的 WAV 转换规则，无对应规则时返回 `None`。"""
+
+        return self._native_handle.wav_rule
+
+    @property
     def channels(self) -> int:
         return self._native_handle.channels
 

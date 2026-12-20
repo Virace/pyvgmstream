@@ -9,7 +9,12 @@ try {
         exit $LASTEXITCODE
     }
 
-    & uv build --wheel
+    & uv run --no-sync python -I scripts/check_wheel.py
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
+
+    & uv build
     exit $LASTEXITCODE
 }
 finally {

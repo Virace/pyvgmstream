@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "pyvgmstream"
-version = "0.1.2"
+version = "0.2.0"
 description = "WEM-first Python package shell for vgmstream public API bindings."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -39,3 +39,15 @@ testpaths = ["tests"]
 [tool.scikit-build]
 cmake.version = ">=3.20"
 wheel.packages = ["src/pyvgmstream"]
+sdist.include = [
+    "vendor/xiph/*.tar.xz",
+    "vendor/vgmstream/COPYING",
+    "vendor/vgmstream/version.h",
+    "vendor/vgmstream/cmake/vgmstream.cmake",
+    "vendor/vgmstream/src/**",
+    "vendor/vgmstream/cli/**",
+    "vendor/vgmstream/ext_includes/**",
+    "vendor/vgmstream/ext_libs/Getopt/**",
+    "vendor/vgmstream/ext_libs/licenses/**",
+]
+sdist.exclude = ["vendor/vgmstream/**"]

@@ -1,4 +1,5 @@
 #include <pybind11/pybind11.h>
+#include "vorbis/wav.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -28,6 +29,7 @@ namespace {
 //   - vendor/vgmstream/src/libvgmstream_streamfile.h
 
 constexpr const char* kBackendName = "pyvgmstream-libvgmstream";
+constexpr const char* kWwiseVorbisWavRule = "wwise-vorbis-v1";
 
 using VgmstreamPtr = std::unique_ptr<libvgmstream_t, decltype(&libvgmstream_free)>;
 using StreamfilePtr = std::unique_ptr<libstreamfile_t, decltype(&libstreamfile_close)>;
@@ -195,32 +197,58 @@ DecodePolicy build_default_decode_policy() {
     };
 }
 
-libvgmstream_config_t build_default_decode_config() {
-    const auto policy = build_default_decode_policy();
+libvgmstream_config_t build_default_decode_config(const DecodePolicy& policy) {
     libvgmstream_config_t cfg = {};
     if (policy.ignore_loop >= 0) {
         cfg.ignore_loop = policy.ignore_loop != 0;
     }
-    if (policy.force_sample_format) {
-        cfg.force_sfmt = policy.force_sample_format;
-    }
+    cfg.force_sfmt = policy.force_sample_format;
     return cfg;
 }
 
-void apply_decode_policy(libvgmstream_t* lib, const DecodePolicy& policy) {
-    libvgmstream_config_t cfg = {};
-    if (policy.ignore_loop >= 0) {
-        cfg.ignore_loop = policy.ignore_loop != 0;
+struct OutputFormat {
+    libvgmstream_sfmt_t type;
+    int size;
+    bool wwise_vorbis;
+
+    const char* wav_rule() const {
+        return wwise_vorbis ? kWwiseVorbisWavRule : nullptr;
     }
-    if (policy.force_sample_format) {
-        cfg.force_sfmt = policy.force_sample_format;
-    }
+};
+
+// 公共 API 允许先打开再设置一次解码策略。这样可按真实编码选择量化路径，
+// 无需依赖 WEM 扩展名、读取内部结构或重复打开源文件。
+OutputFormat apply_decode_policy(libvgmstream_t* lib, int sample_format, int ignore_loop) {
+    auto policy = build_default_decode_policy();
+    if (ignore_loop >= 0) policy.ignore_loop = ignore_loop;
+    const auto& f = *lib->format;
+    const bool vorbis = (f.channels == 1 || f.channels == 2)
+        && std::strcmp(f.codec_name, "Custom Vorbis") == 0
+        && std::strcmp(f.meta_name, "Audiokinetic Wwise RIFF header") == 0;
+    const auto requested = static_cast<libvgmstream_sfmt_t>(sample_format);
+    policy.force_sample_format = vorbis ? LIBVGMSTREAM_SFMT_FLOAT : requested;
+    auto cfg = build_default_decode_config(policy);
     libvgmstream_setup(lib, &cfg);
+    if (!vorbis) return {f.sample_format, f.sample_size, false};
+    if (f.sample_format != LIBVGMSTREAM_SFMT_FLOAT || f.sample_size != sizeof(float))
+        throw std::runtime_error("Wwise Vorbis decoder did not return Float32");
+    switch (sample_format) {
+        case 0:
+        case LIBVGMSTREAM_SFMT_FLOAT: return {LIBVGMSTREAM_SFMT_FLOAT, 4, true};
+        case LIBVGMSTREAM_SFMT_PCM16: return {requested, 2, true};
+        case LIBVGMSTREAM_SFMT_PCM24: return {requested, 3, true};
+        case LIBVGMSTREAM_SFMT_PCM32: return {requested, 4, true};
+        default: throw py::value_error("unsupported sample format");
+    }
 }
 
-void apply_default_decode_policy(libvgmstream_t* lib) {
-    const auto policy = build_default_decode_policy();
-    apply_decode_policy(lib, policy);
+OutputFormat open_configured_stream(
+    libvgmstream_t* lib, libstreamfile_t* sf, int subsong, int sample_format, int ignore_loop
+) {
+    wav::FloatEnvironment environment;
+    if (libvgmstream_open_stream(lib, sf, subsong) < 0)
+        throw py::value_error("not a valid or supported stream");
+    return apply_decode_policy(lib, sample_format, ignore_loop);
 }
 
 void clear_python_log_callback_unlocked() {
@@ -350,7 +378,7 @@ int resolve_subsong_index(const libvgmstream_t* lib, int requested_subsong) {
     return format.subsong_index > 0 ? format.subsong_index : requested_subsong;
 }
 
-py::dict make_probe_result(const std::string& source_path, int requested_subsong, const libvgmstream_t* lib) {
+py::dict make_probe_result(const std::string& source_path, int requested_subsong, const libvgmstream_t* lib, const OutputFormat& output) {
     const auto format = snapshot_format(lib);
 
     py::dict result;
@@ -358,8 +386,9 @@ py::dict make_probe_result(const std::string& source_path, int requested_subsong
     result["subsong"] = resolve_subsong_index(lib, requested_subsong);
     result["backend_name"] = kBackendName;
     result["sample_rate"] = format.sample_rate;
-    result["sample_format"] = static_cast<int>(format.sample_format);
-    result["sample_size"] = format.sample_size;
+    result["sample_format"] = static_cast<int>(output.type);
+    result["sample_size"] = output.size;
+    result["wav_rule"] = output.wav_rule();
     result["channels"] = format.channels;
     result["input_channels"] = format.input_channels;
     result["channel_layout"] = format.channel_layout;
@@ -394,21 +423,33 @@ public:
             return py::bytes();
         }
 
-        const auto format = snapshot_format(lib_.get());
-        const size_t sample_bytes = static_cast<size_t>(format.sample_size);
-        const size_t total_bytes =
-            static_cast<size_t>(frame_count) * static_cast<size_t>(format.channels) * sample_bytes;
-        std::vector<uint8_t> buffer(total_bytes);
-        const int err = libvgmstream_fill(lib_.get(), buffer.data(), frame_count);
-        if (err < 0) {
-            throw std::runtime_error("libvgmstream_fill failed");
+        // 上游按 int 计算字节数。越界请求必须在分配和调用 fill 前拒绝。
+        const int channels = lib_->format->channels;
+        const int width = lib_->format->sample_size;
+        if (channels <= 0 || width <= 0 ||
+            frame_count > std::numeric_limits<int>::max() / channels / width)
+            throw py::value_error("invalid or oversized frame request");
+
+        const size_t count = static_cast<size_t>(frame_count) * channels;
+        if (!output_.wwise_vorbis) {
+            std::vector<uint8_t> buffer(count * width);
+            fill(buffer.data(), frame_count);
+            return py::bytes(reinterpret_cast<const char*>(buffer.data()), lib_->decoder->buf_bytes);
         }
 
-        const auto decoder = snapshot_decoder(lib_.get());
-        return py::bytes(
-            reinterpret_cast<const char*>(buffer.data()),
-            static_cast<py::ssize_t>(decoder.buf_bytes)
-        );
+        wav::FloatEnvironment environment;
+        floats_.resize(count);
+        fill(floats_.data(), frame_count);
+        const size_t samples = static_cast<size_t>(lib_->decoder->buf_samples) * channels;
+        if (samples == 0) return py::bytes();
+
+        // 直接写入尚未交给 Python 的 bytes，避免再复制一次整块 PCM。
+        PyObject* data = PyBytes_FromStringAndSize(nullptr, samples * output_.size);
+        if (!data) throw py::error_already_set();
+        auto result = py::reinterpret_steal<py::bytes>(data);
+        const int bits = output_.type == LIBVGMSTREAM_SFMT_FLOAT ? 0 : output_.size * 8;
+        wav::convert(reinterpret_cast<uint8_t*>(PyBytes_AS_STRING(data)), floats_.data(), samples, bits);
+        return result;
     }
 
     int64_t tell_samples() {
@@ -418,16 +459,21 @@ public:
 
     void seek_samples(int64_t position) {
         ensure_open();
+        wav::FloatEnvironment environment;
         libvgmstream_seek(lib_.get(), position);
+        sequential_frames_ = position == 0 ? 0 : -1;
     }
 
     void reset() {
         ensure_open();
+        wav::FloatEnvironment environment;
         libvgmstream_reset(lib_.get());
+        sequential_frames_ = 0;
     }
 
     void close() {
         lib_.reset();
+        std::vector<float>().swap(floats_);
     }
 
     int sample_rate() const {
@@ -437,12 +483,17 @@ public:
 
     int sample_format() const {
         ensure_open();
-        return static_cast<int>(snapshot_format(lib_.get()).sample_format);
+        return static_cast<int>(output_.type);
     }
 
     int sample_size() const {
         ensure_open();
-        return snapshot_format(lib_.get()).sample_size;
+        return output_.size;
+    }
+
+    const char* wav_rule() const {
+        ensure_open();
+        return output_.wav_rule();
     }
 
     int channels() const {
@@ -509,21 +560,29 @@ protected:
         int ignore_loop
     ) {
         lib_ = create_context_or_throw();
-        auto policy = build_default_decode_policy();
-        if (sample_format != 0) {
-            policy.force_sample_format = static_cast<libvgmstream_sfmt_t>(sample_format);
-        }
-        if (ignore_loop >= 0) {
-            policy.ignore_loop = ignore_loop;
-        }
-        apply_decode_policy(lib_.get(), policy);
+        output_ = open_configured_stream(lib_.get(), streamfile.get(), subsong, sample_format, ignore_loop);
+    }
 
-        const int open_result = libvgmstream_open_stream(lib_.get(), streamfile.get(), subsong);
-        if (open_result < 0) {
-            throw py::value_error("not a valid or supported stream");
+private:
+    void fill(void* buffer, int frames) {
+        if (libvgmstream_fill(lib_.get(), buffer, frames) < 0)
+            throw std::runtime_error("libvgmstream_fill failed");
+        const auto& d = *lib_->decoder;
+        if (d.buf_samples < 0 || d.buf_samples > frames ||
+            d.buf_bytes != d.buf_samples * lib_->format->channels * lib_->format->sample_size)
+            throw std::runtime_error("invalid decoded frame count");
+        // 只有从开头连续读取时，累计帧数才可以与整条声音的长度比较。
+        if (output_.wwise_vorbis && sequential_frames_ >= 0 && !lib_->format->play_forever) {
+            sequential_frames_ += d.buf_samples;
+            const auto expected = lib_->format->play_samples;
+            if (sequential_frames_ > expected || (d.done && sequential_frames_ != expected))
+                throw std::runtime_error("unexpected Wwise Vorbis frame count");
         }
     }
 
+    OutputFormat output_{};
+    int64_t sequential_frames_ = 0;
+    std::vector<float> floats_;
     VgmstreamPtr lib_{nullptr, &libvgmstream_free};
 };
 
@@ -571,22 +630,9 @@ unsigned int vgmstream_version() {
 
 py::dict probe(const std::string& source_path, int subsong, int sample_format, int ignore_loop) {
     auto streamfile = open_input_streamfile_or_throw(source_path);
-    auto lib = create_context_or_throw();
-    auto policy = build_default_decode_policy();
-    if (sample_format != 0) {
-        policy.force_sample_format = static_cast<libvgmstream_sfmt_t>(sample_format);
-    }
-    if (ignore_loop >= 0) {
-        policy.ignore_loop = ignore_loop;
-    }
-    apply_decode_policy(lib.get(), policy);
-
-    const int open_result = libvgmstream_open_stream(lib.get(), streamfile.get(), subsong);
-    if (open_result < 0) {
-        throw py::value_error("not a valid or supported stream");
-    }
-
-    return make_probe_result(source_path, subsong, lib.get());
+    VgmstreamPtr lib = create_context_or_throw();
+    const auto output = open_configured_stream(lib.get(), streamfile.get(), subsong, sample_format, ignore_loop);
+    return make_probe_result(source_path, subsong, lib.get(), output);
 }
 
 py::dict probe_buffer(
@@ -600,22 +646,9 @@ py::dict probe_buffer(
         static_cast<std::string>(buffer_data),
         filename_hint
     );
-    auto lib = create_context_or_throw();
-    auto policy = build_default_decode_policy();
-    if (sample_format != 0) {
-        policy.force_sample_format = static_cast<libvgmstream_sfmt_t>(sample_format);
-    }
-    if (ignore_loop >= 0) {
-        policy.ignore_loop = ignore_loop;
-    }
-    apply_decode_policy(lib.get(), policy);
-
-    const int open_result = libvgmstream_open_stream(lib.get(), streamfile.get(), subsong);
-    if (open_result < 0) {
-        throw py::value_error("not a valid or supported stream");
-    }
-
-    return make_probe_result(filename_hint, subsong, lib.get());
+    VgmstreamPtr lib = create_context_or_throw();
+    const auto output = open_configured_stream(lib.get(), streamfile.get(), subsong, sample_format, ignore_loop);
+    return make_probe_result(filename_hint, subsong, lib.get(), output);
 }
 
 template <typename T>
@@ -628,6 +661,7 @@ void bind_stream_handle_common(py::class_<T>& cls) {
         .def_property_readonly("sample_rate", &T::sample_rate)
         .def_property_readonly("sample_format", &T::sample_format)
         .def_property_readonly("sample_size", &T::sample_size)
+        .def_property_readonly("wav_rule", &T::wav_rule)
         .def_property_readonly("channels", &T::channels)
         .def_property_readonly("input_channels", &T::input_channels)
         .def_property_readonly("channel_layout", &T::channel_layout)
@@ -642,6 +676,7 @@ void bind_stream_handle_common(py::class_<T>& cls) {
 
 PYBIND11_MODULE(_native, module, py::mod_gil_not_used()) {
     module.doc() = "Native libvgmstream bindings for pyvgmstream.";
+    module.attr("WWISE_VORBIS_WAV_RULE") = kWwiseVorbisWavRule;
     module.def("backend_name", &backend_name, "Return the current native backend marker.");
     module.def("vgmstream_version", &vgmstream_version, "Return the linked libvgmstream version.");
     module.def(

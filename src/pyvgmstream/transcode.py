@@ -29,13 +29,14 @@ DEFAULT_DISPATCH_CHUNKSIZE = 1
 
 @dataclass(frozen=True, slots=True)
 class BatchTranscodeItemResult:
-    """单个输入文件的转码结果。"""
+    """单个输入文件的转码结果，失败或无对应规则时 `wav_rule` 为 `None`。"""
 
     source_path: Path
     output_path: Path
     frame_count: int
     byte_count: int
     error: str | None = None
+    wav_rule: str | None = None
 
     @property
     def success(self) -> bool:
@@ -186,6 +187,7 @@ def _run_transcode_job(
         output_path=result.output_path,
         frame_count=result.frame_count,
         byte_count=result.byte_count,
+        wav_rule=result.wav_rule,
         error=None,
     )
 
