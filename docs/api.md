@@ -98,6 +98,8 @@ with open_stream_from_buffer(
     pcm16_chunk = stream.read_pcm16(4096)
 ```
 
+**0.3.0 新增** `StreamHandle.write_wav()`，可复用已读首块向不可定位的输出流交付完整 WAV。现有文件和字节导出接口及 `wwise-vorbis-v1` 规则保持不变。
+
 `write_wav` 先按 `play_samples` 写头，再写首块和后续各块。新打开的流可省略 `first_block`。已读时传入从起点到当前为止的全部原始帧，期间不要跳转。调用方负责首块来源和内容，方法只检查帧对齐与数量。后续按正整数 `chunk_frames` 请求帧，直到读到空块。超出声明帧数、提前结束或空块时 `done` 仍为假会导致写入失败。
 
 `output` 可为二进制文件或只实现 `write(data: bytes) -> int` 的对象。写入从当前位置开始，无需定位。正数短写会续写未接收部分，无进展或返回无效计数会抛出 `OSError`。读取、写入及取消异常原样传播。方法不关闭任一对象，不刷新或截断输出。失败时输入可能已推进，部分输出由调用方处理。
