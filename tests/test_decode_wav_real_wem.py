@@ -78,6 +78,30 @@ def test_wwise_vorbis_v1_matches_standalone_decoder() -> None:
         assert sha256(decode_to_wav_bytes(sample, config=cfg)).hexdigest() == digest, fmt
 
 
+@pytest.mark.parametrize("fmt", [
+    SampleFormat.PCM16, SampleFormat.PCM24, SampleFormat.PCM32, SampleFormat.FLOAT,
+])
+def test_write_wav_with_first_block_matches_direct_export(fmt: SampleFormat) -> None:
+    """单声道奇数帧同时覆盖 PCM24 补齐、浮点 fact 和不可定位输出的短写。"""
+    sample = Path(__file__).resolve().parents[1] / "docs/wav-reproduction/tone.wem"
+    config = DecodeConfig(sample_format=fmt, ignore_loop=True)
+    expected = decode_to_wav_bytes(sample, config=config)
+    received = bytearray()
+
+    class Sink:
+        def write(self, data: bytes) -> int:
+            size = min(257, len(data))
+            received.extend(data[:size])
+            return size
+
+    with open_stream(sample, config=config) as stream:
+        first = stream.read_frames(7)
+        frames = stream.write_wav(Sink(), first_block=first, chunk_frames=511)
+        assert frames == stream.play_samples == stream.tell_samples()
+        assert stream.done
+    assert received == expected
+
+
 def test_decode_to_wav_bytes_returns_valid_wav() -> None:
     if _native.backend_name() != "pyvgmstream-libvgmstream":
         pytest.skip("real libvgmstream backend is not enabled")

@@ -182,6 +182,41 @@ int64_t write_wav(py::object output, py::object stream, int chunk_frames) {
     return frames;
 }
 
+int64_t write_wav_sequential(py::function write, py::object stream, py::bytes block, int chunk_frames) {
+    if (chunk_frames <= 0) throw py::value_error("chunk_frames must be positive");
+    const int channels = stream.attr("channels").cast<int>();
+    const int size = stream.attr("sample_size").cast<int>();
+    vgm::WavWriter writer(stream.attr("sample_rate").cast<int>(), channels,
+                          stream.attr("sample_format").cast<int>(), size);
+    const auto expected = stream.attr("play_samples").cast<int64_t>();
+    const auto header = writer.header(expected);
+    const size_t width = size_t(channels) * size;
+    const size_t first = PyBytes_GET_SIZE(block.ptr());
+    // 上游可能预读，tell_samples() 不能用于核对已交付帧数。
+    if (first % width || first / width > uint64_t(expected))
+        throw py::value_error("invalid first_block frame count");
+
+    write(py::bytes(reinterpret_cast<const char*>(header.data()), header.size()));
+    auto emit = [&](uint64_t offset, const uint8_t* data, size_t length) {
+        if (!offset) return;  // 已按声明帧数写头，尾部只交付对齐字节。
+        const auto* ptr = reinterpret_cast<const char*>(data);
+        write(ptr == PyBytes_AS_STRING(block.ptr()) ? block : py::bytes(ptr, length));
+    };
+    if (!first) block = stream.attr("read_frames")(chunk_frames).cast<py::bytes>();
+    for (;;) {
+        const size_t length = PyBytes_GET_SIZE(block.ptr());
+        if (length / width > uint64_t(expected - writer.frames()))
+            throw std::runtime_error("decoded more frames than play_samples");
+        // 即使首块已含全部帧，也要读到空块并确认 EOF，才能完成封装。
+        if (!length && (!stream.attr("done").cast<bool>() || writer.frames() != expected))
+            throw std::runtime_error("incomplete WAV stream");
+        writer.append({reinterpret_cast<const uint8_t*>(PyBytes_AS_STRING(block.ptr())),
+                       length, !length}, emit);
+        if (!length) return writer.frames();
+        block = stream.attr("read_frames")(chunk_frames).cast<py::bytes>();
+    }
+}
+
 template <typename T>
 void bind_stream_handle_common(py::class_<T>& cls) {
     cls.def("read_frames", [](T& h, int count) {
@@ -223,6 +258,7 @@ PYBIND11_MODULE(_native, module, py::mod_gil_not_used()) {
     module.attr("UPSTREAM_COMMIT") = PYVGMSTREAM_UPSTREAM_SHA;
     module.attr("NATIVE_VERSION") = PYVGMSTREAM_NATIVE_VERSION;
     module.def("write_wav", &write_wav, py::arg("output"), py::arg("stream"), py::arg("chunk_frames"));
+    module.def("write_wav_sequential", &write_wav_sequential);
     module.def("backend_name", &backend_name, "Return the current native backend marker.");
     module.def("vgmstream_version", &vgmstream_version, "Return the linked libvgmstream version.");
     module.def(

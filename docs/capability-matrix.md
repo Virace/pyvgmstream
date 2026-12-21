@@ -19,7 +19,7 @@
 | 流式解码 | 文件 / 内存解码流 | `已支持` | `open_stream()` / `open_stream_from_buffer()` | 内存输入接受 `bytes` / `bytearray` / `memoryview` + `filename_hint` |
 | 流式解码 | 通用格式与 PCM16 读帧 | `已支持` | `StreamHandle.read_frames()` / `read_pcm16()` | `DecodeConfig` 指定 `PCM16`/`PCM24`/`PCM32`/`FLOAT` 与 `ignore_loop` |
 | 流式解码 | 位置查询、跳转与重置 | `已支持` | `tell_*()` / `seek_*()` / `reset()` / `done` | 解码流级进度与定位（非播放设备时钟） |
-| WAV 导出 | 单文件 / 字节导出 WAV | `已支持` | `decode_to_wav_*()` / `decode_buffer_to_wav_*()` | 文件导出采用临时文件原子替换；详见 [API 参考](api.md#4-单文件-wav-导出) |
+| WAV 导出 | 文件 / 字节 / 顺序输出流 | `已支持` | `decode_to_wav_*()` / `decode_buffer_to_wav_*()` / `StreamHandle.write_wav()` | [文件导出](api.md#4-单文件-wav-导出)采用临时文件原子替换，顺序输出支持不可定位的二进制流 |
 | WAV 导出 | Wwise Vorbis 确定性 WAV | `已支持` | `WWISE_VORBIS_WAV_RULE` / `wav_rule` | 单/双声道 Wwise Vorbis 遵循 [`wwise-vorbis-v1`](wav-reproduction/README.md) |
 | 批量转码 | 递归目录 / 列表批量转 WAV | `已支持` | `transcode_tree()` / `transcode_many()` | 支持多进程、写入前路径预检与异步进度回调 `BatchTranscodeProgress` |
 | 导出格式 | OGG 或其他容器导出 | `未支持` | — | 仅支持 WAV 导出 |
