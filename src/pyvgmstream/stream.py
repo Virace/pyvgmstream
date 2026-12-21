@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Protocol
+
 from .models import SampleFormat
+
+
+class _BinaryWriter(Protocol):
+    def write(self, data: bytes, /) -> int: ...
 
 
 class StreamHandle:
@@ -90,6 +96,44 @@ class StreamHandle:
         """
 
         return self._native_handle.read_frames(frame_count)
+
+    def write_wav(
+        self, output: _BinaryWriter, *, first_block: bytes = b"", chunk_frames: int = 4096
+    ) -> int:
+        """顺序写入完整 WAV，输入和输出均由调用方管理。
+
+        Args:
+            output: 只需提供 write(bytes) 并返回已写字节数的对象。
+            first_block: 从起点已读出的全部交错帧，未读时省略。
+            chunk_frames: 后续每次请求的帧数，须为正数。
+
+        Returns:
+            包含首块的总帧数。
+
+        Raises:
+            ValueError: 首块超长、帧不完整或块大小无效。
+            OverflowError: 输出超出 RIFF 上限。
+            OSError: 写入未取得进展或返回了无效的字节数。
+            RuntimeError: 流无限播放、帧数不符或未正常结束。
+        """
+        from . import _native
+
+        if self.play_forever:
+            raise RuntimeError("WAV output requires a finite stream")
+
+        def write_all(data: bytes) -> None:
+            offset = 0
+            limit = len(data)
+            while offset < len(data):
+                part = data[offset:offset + limit]
+                count = output.write(part)
+                if type(count) is not int or not 0 < count <= len(part):
+                    raise OSError("invalid WAV write count")
+                offset += count
+                # 短写后按已接受的大小切片，避免反复复制整个剩余块。
+                limit = count
+
+        return _native.write_wav_sequential(write_all, self, first_block, chunk_frames)
 
     def read_pcm16(self, frame_count: int) -> bytes:
         """读取 PCM16 帧数据便捷层。

@@ -21,7 +21,7 @@ public:
         if (sample_format < 1 || sample_format > 4 || sizes[sample_format] != sample_size)
             throw std::invalid_argument("invalid WAV sample format or width");
         bits_ = sample_format == 4 ? 0 : sample_size * 8;
-        header_size_ = wav::header(rate, channels, 0, bits_).size();
+        header_size_ = header(0).size();
         width_ = size_t(channels) * sample_size;
     }
 
@@ -45,11 +45,12 @@ public:
             const uint8_t padding = 0;
             write(header_size_ + size_, &padding, 1);
         }
-        const auto header = wav::header(rate_, channels_, frames(), bits_);
-        write(0, header.data(), header.size());
+        const auto final_header = header(frames());
+        write(0, final_header.data(), final_header.size());
         finished_ = true;
     }
 
+    wav::bytes header(int64_t count) const { return wav::header(rate_, channels_, count, bits_); }
     int64_t frames() const { return int64_t(size_ / width_); }
     bool finished() const { return finished_; }
 

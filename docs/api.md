@@ -73,6 +73,7 @@ print(buf_info.sample_format, buf_info.sample_size)
 `StreamHandle` 支持上下文管理器协议（`with ... as stream:`），主要方法与只读属性：
 
 - `read_frames(frame_count: int) -> bytes`：按当前输出格式读取交错音频帧。
+- `write_wav(output, *, first_block: bytes = b"", chunk_frames: int = 4096) -> int`：从有限流顺序输出完整 WAV，返回含首块的实际帧数。封装规则见[单文件 WAV 导出](#4-单文件-wav-导出)。
 - `read_pcm16(frame_count: int) -> bytes`：PCM16 便捷层；当前流输出格式非 `SampleFormat.PCM16` 时抛出 `ValueError`。
 - `tell_samples() -> int` / `tell_seconds() -> float`：查询当前解码器位置。
 - `seek_samples(position: int) -> None` / `seek_seconds(position: float) -> None` / `reset() -> None`：跳转位置或重置至起点。
@@ -87,6 +88,7 @@ from pyvgmstream import DecodeConfig, SampleFormat, open_stream, open_stream_fro
 with open_stream("example.wem") as stream:
     chunk = stream.read_frames(4096)
     print(stream.sample_format, stream.wav_rule, len(chunk), stream.done)
+    frames = stream.write_wav(output, first_block=chunk)
 
 with open_stream_from_buffer(
     wem_bytes,
@@ -95,6 +97,12 @@ with open_stream_from_buffer(
 ) as stream:
     pcm16_chunk = stream.read_pcm16(4096)
 ```
+
+**0.3.0 新增** `StreamHandle.write_wav()`，可复用已读首块向不可定位的输出流交付完整 WAV。现有文件和字节导出接口及 `wwise-vorbis-v1` 规则保持不变。
+
+`write_wav` 先按 `play_samples` 写头，再写首块和后续各块。新打开的流可省略 `first_block`。已读时传入从起点到当前为止的全部原始帧，期间不要跳转。调用方负责首块来源和内容，方法只检查帧对齐与数量。后续按正整数 `chunk_frames` 请求帧，直到读到空块。超出声明帧数、提前结束或空块时 `done` 仍为假会导致写入失败。
+
+`output` 可为二进制文件或只实现 `write(data: bytes) -> int` 的对象。写入从当前位置开始，无需定位。正数短写会续写未接收部分，无进展或返回无效计数会抛出 `OSError`。读取、写入及取消异常原样传播。方法不关闭任一对象，不刷新或截断输出。失败时输入可能已推进，部分输出由调用方处理。
 
 ## 4. 单文件 WAV 导出
 
