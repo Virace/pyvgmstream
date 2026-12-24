@@ -12,7 +12,7 @@ env:
 jobs:
   build_macos_wheel:
     name: build_macos_wheel
-    runs-on: macos-15
+    runs-on: getmac-sequoia
 
     steps:
       - name: 检出仓库
