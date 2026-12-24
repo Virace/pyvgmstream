@@ -26,7 +26,10 @@ jobs:
           python-version: "3.15"
 
       - name: 安装构建工具
-        run: python -m pip install --upgrade pip cibuildwheel
+        # 直接校验完整 wheel，避免单独下载的 filelock 元数据被 gzip 编码。
+        run: >-
+          python -m pip install --upgrade pip cibuildwheel
+          "https://files.pythonhosted.org/packages/98/67/9a25620cfe8714d1cbc824dfa137726f51c3f96907d03481d59dc4b9a826/filelock-4.7.0-py3-none-any.whl#sha256=4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b"
 
       - name: 构建 macOS arm64 wheel
         env:
