@@ -13,6 +13,8 @@ jobs:
   build_macos_wheel:
     name: build_macos_wheel
     runs-on: getmac-sequoia
+    env:
+      UV_PYTHON_PREFERENCE: only-managed
 
     steps:
       - name: 检出仓库
@@ -20,27 +22,32 @@ jobs:
         with:
           submodules: recursive
 
-      - name: 准备宿主 Python
-        uses: actions/setup-python@v6
+      - name: 准备 uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.15"
-
-      - name: 安装构建工具
-        # 与 ARM 构建共用 uv 版本，直接校验官方 wheel，避免 pip 校验 gzip 编码的元数据。
-        run: >-
-          python -m pip install
-          "https://files.pythonhosted.org/packages/78/1a/d2e06501c32819db7583a2d7b2f5d536243087e111f39f7628a84bdd040f/uv-0.13.17-py3-none-macosx_11_0_arm64.whl#sha256=f53c76dc63e594d8e897d27f1bc529c708dcc7de6f2491be1e70c16d06989bdb"
+          version: "0.13.17"
+          checksum: "12d7e5283a4107716389940d8b7b9eff3e5e8152edf3cf51b26d3a7b6736b4ab"
+          enable-cache: false
 
       - name: 构建 macOS arm64 wheel
         env:
-          CIBW_BUILD: "cp310-macosx_arm64"
-          CIBW_BUILD_VERBOSITY: "1"
-          CIBW_BUILD_FRONTEND: "uv"
-          CIBW_ARCHS: "arm64"
-          CIBW_TEST_COMMAND: 'python -I "{project}/scripts/check_wheel.py"'
-        run: >-
-          uv run --no-project --isolated --python 3.15 --with cibuildwheel --with pip
-          python -m cibuildwheel --platform macos --output-dir dist
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          ARCHFLAGS: "-arch arm64"
+        run: |
+          set -euo pipefail
+          uname -msr
+          [[ "$(uname -m)" == arm64 ]]
+          uv python install 3.10
+          uv build --python 3.10 --wheel --verbose --out-dir "$RUNNER_TEMP/raw"
+          uvx --python 3.10 --from delocate==0.13.0 delocate-wheel --require-archs arm64 -w dist -v "$RUNNER_TEMP"/raw/*.whl
+
+      - name: 隔离安装并验证原生扩展和 WAV 输出
+        run: |
+          set -euo pipefail
+          wheels=("$GITHUB_WORKSPACE"/dist/*.whl)
+          [[ ${#wheels[@]} == 1 && "${wheels[0]##*/}" == pyvgmstream-*-cp310-cp310-macosx_11_0_arm64.whl ]]
+          cd "$RUNNER_TEMP"
+          uv run --no-project --isolated --offline --python 3.10 --with "${wheels[0]}" python -I "$GITHUB_WORKSPACE/scripts/check_wheel.py"
 
       - name: 上传 wheel 构建产物
         uses: actions/upload-artifact@v7
